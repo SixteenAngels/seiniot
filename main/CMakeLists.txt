@@ -1,0 +1,28 @@
+idf_component_register(
+    SRCS 
+        "app_main.c"
+        "fpga_spi.c"
+        "fpga_proto.c"
+        "fpga_service.c"
+        "fpga_interface.c"
+        "fpga_parallel.c"
+        "fpga_config.c"
+        "security.c"
+        "wifi_manager.c"
+        "web_server.c"
+        "streaming_task.c"
+        "ai_inference.c"
+    INCLUDE_DIRS 
+        "."
+    REQUIRES 
+        driver
+        esp_wifi
+        esp_http_server
+        esp_netif
+        nvs_flash
+        json
+        fatfs
+        mbedtls
+        esp_timer
+)
+
