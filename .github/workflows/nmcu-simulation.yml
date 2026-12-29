@@ -18,3 +18,13 @@ jobs:
         run: |
           iverilog -g2012 -s tb_banked_scratchpad -o /tmp/scratchpad nmcu/rtl/memory/banked_scratchpad.sv nmcu/simulation/testbenches/tb_banked_scratchpad.sv
           vvp /tmp/scratchpad
+      - name: NPU regressions
+        run: |
+          for tb in tb_parallel_mac tb_dot_engine; do
+            iverilog -g2012 -s "$tb" -o /tmp/npu nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv "nmcu/simulation/testbenches/$tb.sv"
+            vvp /tmp/npu
+          done
+      - name: Generic synthesis
+        run: |
+          sudo apt-get install -y yosys
+          yosys -p 'read_verilog -sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv; synth -top dot_engine; stat; check -assert'
