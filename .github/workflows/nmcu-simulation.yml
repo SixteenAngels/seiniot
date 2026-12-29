@@ -1,0 +1,20 @@
+name: NMCU simulation
+on:
+  push:
+    branches: [v2-nmcu-experimental]
+  pull_request:
+    paths: ['nmcu/**', '.github/workflows/nmcu-simulation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rtl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Scratchpad regression
+        run: |
+          iverilog -g2012 -s tb_banked_scratchpad -o /tmp/scratchpad nmcu/rtl/memory/banked_scratchpad.sv nmcu/simulation/testbenches/tb_banked_scratchpad.sv
+          vvp /tmp/scratchpad
