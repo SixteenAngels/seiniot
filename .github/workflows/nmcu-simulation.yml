@@ -68,3 +68,7 @@ jobs:
         run: |
           iverilog -g2012 -s tb_banked_random4 -o /tmp/banked_random4 nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random4.sv
           vvp /tmp/banked_random4
+      - name: Fit harness scan interface
+        run: |
+          iverilog -g2012 -s tb_scan_fit_wrapper -o /tmp/scan nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/synthesis/scan_fit_wrapper.sv nmcu/simulation/testbenches/tb_scan_fit_wrapper.sv
+          vvp /tmp/scan

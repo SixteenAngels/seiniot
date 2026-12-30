@@ -37,6 +37,22 @@ jobs:
               tail -n 25 "reports/$mode-yosys.log"
             fi
           done
+          echo "Four-lane fit-only serial scan harness; no physical pin map." | tee -a reports/summary.txt
+          set +e
+          timeout 180 yosys -p "read_verilog -sv $rtl nmcu/synthesis/scan_fit_wrapper.sv; synth_ice40 -top scan_fit_wrapper -dsp -json reports/scan.json; stat" > reports/scan-yosys.log 2>&1
+          scan_synth=$?
+          set -e
+          echo "scan Yosys exit: $scan_synth" | tee -a reports/summary.txt
+          if [ "$scan_synth" -eq 0 ]; then
+            set +e
+            timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed 1 --pcf-allow-unconstrained --json reports/scan.json --asc reports/scan.asc > reports/scan-nextpnr.log 2>&1
+            scan_pnr=$?
+            set -e
+            echo "scan nextpnr exit: $scan_pnr (no reviewed pins; no hardware claim)" | tee -a reports/summary.txt
+            tail -n 45 reports/scan-nextpnr.log
+          else
+            tail -n 25 reports/scan-yosys.log
+          fi
           cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
