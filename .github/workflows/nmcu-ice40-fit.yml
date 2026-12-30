@@ -49,7 +49,15 @@ jobs:
             scan_pnr=$?
             set -e
             echo "scan nextpnr exit: $scan_pnr (no reviewed pins; no hardware claim)" | tee -a reports/summary.txt
-            tail -n 45 reports/scan-nextpnr.log
+            tail -n 180 reports/scan-nextpnr.log
+            if [ "$scan_pnr" -ne 0 ]; then
+              set +e
+              timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 12 --seed 1 --pcf-allow-unconstrained --json reports/scan.json --asc reports/scan-12mhz.asc > reports/scan-12mhz-nextpnr.log 2>&1
+              scan12=$?
+              set -e
+              echo "scan 12 MHz nextpnr exit: $scan12 (no reviewed pins; no hardware claim)" | tee -a reports/summary.txt
+              tail -n 45 reports/scan-12mhz-nextpnr.log
+            fi
           else
             tail -n 25 reports/scan-yosys.log
           fi

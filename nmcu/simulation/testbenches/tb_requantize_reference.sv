@@ -8,8 +8,11 @@ module tb_requantize_reference;
   begin
    a=$signed(acc);b=$signed(multiplier);product=a*b;divisor=64'sd1 <<< shift;
    // Division truncates toward zero; adjust to floor for negative products.
-   expected=product/divisor;
-   if(product<0 && product%divisor!=0) expected=expected-1;
+   if(shift==63) expected=(product<0)?-1:0;
+   else begin
+    expected=product/divisor;
+    if(product<0 && product%divisor!=0) expected=expected-1;
+   end
    expected=expected+$signed(zero_point);
    if(relu && expected<$signed(zero_point)) expected=$signed(zero_point);
    if(expected>127)expected=127;
@@ -20,7 +23,7 @@ module tb_requantize_reference;
  endtask
  initial begin
  for(integer i=0;i<3000;i=i+1) begin
-  acc=$random(seed);multiplier=$random(seed);shift=$random(seed)&31;zero_point=$random(seed);relu=$random(seed)&1;
+  acc=$random(seed);multiplier=$random(seed);shift=$random(seed)&63;zero_point=$random(seed);relu=$random(seed)&1;
   if(i%3==0) begin acc=$signed($random(seed))%5000;multiplier=$signed($random(seed))%2000;end
   check();
  end
