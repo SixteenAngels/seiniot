@@ -16,6 +16,7 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  logic engine_start,engine_valid,engine_ready,engine_out;
  logic signed [7:0] engine_result;
  logic [LANES*8-1:0] xs,ws;
+ logic signed [31:0] mult_latched; logic [5:0] shift_latched; logic signed [7:0] zp_latched; logic relu_latched;
  logic [AW-1:0] xb,wb;logic [AW:0] len,index;
  integer lane;
  typedef enum logic [3:0] {IDLE,START_ENGINE,XREQ,XWAIT,WREQ,WWAIT,FEED,WAIT_OUT} state_t;
@@ -29,21 +30,21 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  always_comb begin
  req='0;we='0;addr='0;wdata='0;
  req[0]=dreq;we[0]=dwe;addr[0+:AW]=daddr;wdata[0+:32]=dwdata;
- req[1]=host_req && !npu_busy;we[1]=host_we;addr[AW+:AW]=host_addr;wdata[32+:32]=host_wdata;
+ req[1]=host_req && !npu_busy && !npu_start;we[1]=host_we;addr[AW+:AW]=host_addr;wdata[32+:32]=host_wdata;
  req[2]=(state==XREQ || state==WREQ);addr[2*AW+:AW]=(state==XREQ)?xb+index:wb+index;
  end
  word_copy_dma #(.AW(AW),.WIDTH(32)) dma(.clk(clk),.rst(rst),.start(dma_start && !npu_busy && !npu_start),.src(dma_src),.dst(dma_dst),.count(dma_count),.busy(dma_busy),.done(dma_done),.error(dma_error),.req(dreq),.we(dwe),.addr(daddr),.wdata(dwdata),.ready(dready),.valid(dvalid),.rdata(drdata));
  banked_scratchpad #(.BANKS(BANKS),.DEPTH(DEPTH),.WIDTH(32),.AW(AW)) mem(.clk(clk),.rst(rst),.req(req),.we(we),.addr(addr),.wdata(wdata),.ready(ready),.valid(valid),.rdata(rdata));
- dot_engine #(.LANES(LANES)) engine(.clk(clk),.rst(rst),.start(engine_start),.length(len),.multiplier(multiplier),.shift(shift),.zero_point(zero_point),.relu(relu),.in_valid(engine_valid),.in_ready(engine_ready),.x(xs),.w(ws),.out_valid(engine_out),.out_ready(1'b1),.result(engine_result));
+ dot_engine #(.LANES(LANES)) engine(.clk(clk),.rst(rst),.start(engine_start),.length(len),.multiplier(mult_latched),.shift(shift_latched),.zero_point(zp_latched),.relu(relu_latched),.in_valid(engine_valid),.in_ready(engine_ready),.x(xs),.w(ws),.out_valid(engine_out),.out_ready(1'b1),.result(engine_result));
  always_ff @(posedge clk) begin
- if(rst) begin state<=IDLE;npu_done<=0;npu_error<=0;npu_result<=0;xs<=0;ws<=0;xb<=0;wb<=0;len<=0;index<=0;lane<=0;end
+ if(rst) begin state<=IDLE;npu_done<=0;npu_error<=0;npu_result<=0;xs<=0;ws<=0;mult_latched<=0;shift_latched<=0;zp_latched<=0;relu_latched<=0;xb<=0;wb<=0;len<=0;index<=0;lane<=0;end
  else begin
  npu_done<=0;
  case(state)
  IDLE: if(npu_start && !dma_busy && !dma_start) begin
  npu_error<=0;
  if(length==0 || length>65535 || xend>BANKS*DEPTH || wend>BANKS*DEPTH) begin npu_error<=1;npu_done<=1;end
- else begin xb<=x_base;wb<=w_base;len<=length;index<=0;lane<=0;xs<=0;ws<=0;state<=START_ENGINE;end
+ else begin mult_latched<=multiplier;shift_latched<=shift;zp_latched<=zero_point;relu_latched<=relu;xb<=x_base;wb<=w_base;len<=length;index<=0;lane<=0;xs<=0;ws<=0;state<=START_ENGINE;end
  end
  START_ENGINE: state<=XREQ;
  XREQ: if(ready[2]) state<=XWAIT;
