@@ -91,3 +91,7 @@ jobs:
         run: |
           iverilog -g2012 -s tb_mac_pipeline -o /tmp/mac_pipe nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/simulation/testbenches/tb_mac_pipeline.sv
           vvp /tmp/mac_pipe
+      - name: Full-memory long-kernel convolution
+        run: |
+          iverilog -g2012 -s tb_banked_conv_fullmem -o /tmp/fullmem nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_fullmem.sv
+          vvp /tmp/fullmem
