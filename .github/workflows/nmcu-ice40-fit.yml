@@ -61,6 +61,17 @@ jobs:
           else
             tail -n 25 reports/scan-yosys.log
           fi
+          if [ "$scan_synth" -eq 0 ]; then
+            echo "Routed 24 MHz exploratory scan-harness seed sweep; timing failures are reported in the logs." | tee -a reports/summary.txt
+            for seed in 1 2 3; do
+              set +e
+              timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed "$seed" --timing-allow-fail --pcf-allow-unconstrained --json reports/scan.json --asc "reports/scan-seed${seed}.asc" > "reports/scan-seed${seed}.log" 2>&1
+              route_status=$?
+              set -e
+              echo "seed $seed route exit: $route_status" | tee -a reports/summary.txt
+              grep -F 'Max frequency for clock' "reports/scan-seed${seed}.log" | tail -n 2 | tee -a reports/summary.txt || true
+            done
+          fi
           cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
