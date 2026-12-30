@@ -22,7 +22,7 @@ jobs:
         run: |
           set -eu
           for tb in tb_parallel_mac tb_dot_engine; do
-            iverilog -g2012 -s "$tb" -o /tmp/npu nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv "nmcu/simulation/testbenches/$tb.sv"
+            iverilog -g2012 -s "$tb" -o /tmp/npu nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv "nmcu/simulation/testbenches/$tb.sv"
             vvp /tmp/npu
           done
       - name: DMA and convolution integration
@@ -31,7 +31,7 @@ jobs:
           vvp /tmp/conv
       - name: Generic synthesis
         run: |
-          yosys -p 'read_verilog -sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv; synth -top dot_engine; stat; check -assert'
+          yosys -p 'read_verilog -sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv; synth -top dot_engine; stat; check -assert'
           yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/npu/conv1d_top.sv; hierarchy -top conv1d_top; proc; opt; memory; opt; check -assert; stat'
       - name: Banked DMA integration
         run: |
@@ -39,26 +39,26 @@ jobs:
           vvp /tmp/bridge
       - name: Banked NPU integration
         run: |
-          iverilog -g2012 -s tb_banked_dot_subsystem -o /tmp/banked_npu nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_dot_subsystem.sv
+          iverilog -g2012 -s tb_banked_dot_subsystem -o /tmp/banked_npu nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_dot_subsystem.sv
           vvp /tmp/banked_npu
       - name: Randomized banked NPU reference checks
         run: |
-          iverilog -g2012 -s tb_banked_random -o /tmp/banked_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random.sv
+          iverilog -g2012 -s tb_banked_random -o /tmp/banked_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random.sv
           vvp /tmp/banked_random
       - name: End-to-end banked parallel convolution
         run: |
-          iverilog -g2012 -s tb_banked_conv1d -o /tmp/banked_conv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv1d.sv
+          iverilog -g2012 -s tb_banked_conv1d -o /tmp/banked_conv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv1d.sv
           vvp /tmp/banked_conv
       - name: Randomized integrated convolution
         run: |
-          iverilog -g2012 -s tb_banked_conv_random -o /tmp/conv_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_random.sv
+          iverilog -g2012 -s tb_banked_conv_random -o /tmp/conv_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_random.sv
           vvp /tmp/conv_random
       - name: Integrated accelerator synthesis (reduced memory)
         run: |
-          yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv; hierarchy -top banked_conv1d -chparam DEPTH 16; proc; opt; memory; opt; check -assert; stat'
+          yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv; hierarchy -top banked_conv1d -chparam DEPTH 16; proc; opt; memory; opt; check -assert; stat'
       - name: Integrated accelerator fault and reset tests
         run: |
-          iverilog -g2012 -s tb_banked_conv_faults -o /tmp/conv_faults nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_faults.sv
+          iverilog -g2012 -s tb_banked_conv_faults -o /tmp/conv_faults nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_faults.sv
           vvp /tmp/conv_faults
       - name: Independent requantization arithmetic
         run: |
@@ -66,24 +66,28 @@ jobs:
           vvp /tmp/quant
       - name: Four-lane banked NPU arithmetic
         run: |
-          iverilog -g2012 -s tb_banked_random4 -o /tmp/banked_random4 nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random4.sv
+          iverilog -g2012 -s tb_banked_random4 -o /tmp/banked_random4 nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random4.sv
           vvp /tmp/banked_random4
       - name: Fit harness scan interface
         run: |
-          iverilog -g2012 -s tb_scan_fit_wrapper -o /tmp/scan nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/synthesis/scan_fit_wrapper.sv nmcu/simulation/testbenches/tb_scan_fit_wrapper.sv
+          iverilog -g2012 -s tb_scan_fit_wrapper -o /tmp/scan nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/synthesis/scan_fit_wrapper.sv nmcu/simulation/testbenches/tb_scan_fit_wrapper.sv
           vvp /tmp/scan
       - name: Pipelined banked NPU quantization
         run: |
-          iverilog -g2012 -s tb_banked_quant_pipeline -o /tmp/quant_pipeline nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_quant_pipeline.sv
+          iverilog -g2012 -s tb_banked_quant_pipeline -o /tmp/quant_pipeline nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_quant_pipeline.sv
           vvp /tmp/quant_pipeline
       - name: Convolution with signed scaling and activation
         run: |
-          iverilog -g2012 -s tb_banked_conv_quant -o /tmp/conv_quant nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_quant.sv
+          iverilog -g2012 -s tb_banked_conv_quant -o /tmp/conv_quant nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_quant.sv
           vvp /tmp/conv_quant
       - name: One, two and three lane regression
         run: |
           set -eu
           for lanes in 1 2 3; do
-            iverilog -g2012 -s tb_banked_lanes -Ptb_banked_lanes.LANES=$lanes -o /tmp/banked_lanes nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_lanes.sv
+            iverilog -g2012 -s tb_banked_lanes -Ptb_banked_lanes.LANES=$lanes -o /tmp/banked_lanes nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_lanes.sv
             vvp /tmp/banked_lanes
           done
+      - name: Pipelined MAC traffic and bubbles
+        run: |
+          iverilog -g2012 -s tb_mac_pipeline -o /tmp/mac_pipe nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/simulation/testbenches/tb_mac_pipeline.sv
+          vvp /tmp/mac_pipe
