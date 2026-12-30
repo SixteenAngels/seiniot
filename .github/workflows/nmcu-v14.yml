@@ -1,0 +1,22 @@
+name: NMCU v14 timer
+on:
+  push:
+    branches: [v14-nmcu-soc]
+  pull_request:
+    paths: ['nmcu/rtl/soc/**', 'nmcu/simulation/testbenches/tb_interval_timer.sv', '.github/workflows/nmcu-v14.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  timer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog yosys
+      - name: Simulate timer
+        run: |
+          iverilog -g2012 -s tb_interval_timer -o /tmp/timer nmcu/rtl/soc/interval_timer.sv nmcu/simulation/testbenches/tb_interval_timer.sv
+          vvp /tmp/timer
+      - name: Synthesize timer
+        run: yosys -p 'read_verilog -sv nmcu/rtl/soc/interval_timer.sv; synth -top interval_timer; check -assert; stat'
