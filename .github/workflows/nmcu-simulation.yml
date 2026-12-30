@@ -10,21 +10,26 @@ permissions:
 jobs:
   rtl:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: sudo apt-get update && sudo apt-get install -y iverilog yosys
       - name: Scratchpad regression
         run: |
           iverilog -g2012 -s tb_banked_scratchpad -o /tmp/scratchpad nmcu/rtl/memory/banked_scratchpad.sv nmcu/simulation/testbenches/tb_banked_scratchpad.sv
           vvp /tmp/scratchpad
       - name: NPU regressions
         run: |
+          set -eu
           for tb in tb_parallel_mac tb_dot_engine; do
             iverilog -g2012 -s "$tb" -o /tmp/npu nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv "nmcu/simulation/testbenches/$tb.sv"
             vvp /tmp/npu
           done
+      - name: DMA and convolution integration
+        run: |
+          iverilog -g2012 -s tb_conv1d_top -o /tmp/conv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/npu/conv1d_top.sv nmcu/simulation/testbenches/tb_conv1d_top.sv
+          vvp /tmp/conv
       - name: Generic synthesis
         run: |
-          sudo apt-get install -y yosys
           yosys -p 'read_verilog -sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv; synth -top dot_engine; stat; check -assert'
+          yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/npu/conv1d_top.sv; hierarchy -top conv1d_top; proc; opt; memory; opt; check -assert; stat'
