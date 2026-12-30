@@ -41,3 +41,7 @@ jobs:
         run: |
           iverilog -g2012 -s tb_banked_dot_subsystem -o /tmp/banked_npu nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_dot_subsystem.sv
           vvp /tmp/banked_npu
+      - name: Randomized banked NPU reference checks
+        run: |
+          iverilog -g2012 -s tb_banked_random -o /tmp/banked_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random.sv
+          vvp /tmp/banked_random
