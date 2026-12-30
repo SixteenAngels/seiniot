@@ -18,6 +18,12 @@ module tb_mac_pipeline;
  if(acc!==expected)$fatal(1,"pipeline got=%0d expected=%0d",acc,expected);
  @(negedge clk);clear=1;@(negedge clk);clear=0;
  if(acc!==0)$fatal(1,"clear failed");
+ @(negedge clk);enable=1;mask=4'hf;x=32'h80808080;w=32'h80808080;
+ @(negedge clk);enable=0;repeat(2) @(negedge clk);
+ if(acc!==65536)$fatal(1,"positive lane bound failed");
+ @(negedge clk);clear=1;@(negedge clk);clear=0;enable=1;x=32'h80808080;w=32'h7f7f7f7f;
+ @(negedge clk);enable=0;repeat(2) @(negedge clk);
+ if(acc!==-65024)$fatal(1,"negative lane bound failed");
  $display("PASS pipelined MAC with continuous traffic and bubbles");$finish;
  end
  initial begin #30000;$fatal(1,"timeout");end
