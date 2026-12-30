@@ -72,3 +72,7 @@ jobs:
         run: |
           iverilog -g2012 -s tb_scan_fit_wrapper -o /tmp/scan nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/synthesis/scan_fit_wrapper.sv nmcu/simulation/testbenches/tb_scan_fit_wrapper.sv
           vvp /tmp/scan
+      - name: Pipelined banked NPU quantization
+        run: |
+          iverilog -g2012 -s tb_banked_quant_pipeline -o /tmp/quant_pipeline nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_quant_pipeline.sv
+          vvp /tmp/quant_pipeline
