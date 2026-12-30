@@ -43,6 +43,7 @@ jobs:
           scan_synth=$?
           set -e
           echo "scan Yosys exit: $scan_synth" | tee -a reports/summary.txt
+          scan_pnr=255
           if [ "$scan_synth" -eq 0 ]; then
             set +e
             timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed 1 --pcf-allow-unconstrained --json reports/scan.json --asc reports/scan.asc > reports/scan-nextpnr.log 2>&1
@@ -73,6 +74,10 @@ jobs:
             done
           fi
           cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          if [ "$scan_synth" -ne 0 ] || [ "$scan_pnr" -ne 0 ]; then
+            echo "::error::Candidate scan harness did not meet the 24 MHz fit/timing check. See the uploaded logs."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
