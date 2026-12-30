@@ -64,3 +64,7 @@ jobs:
         run: |
           iverilog -g2012 -s tb_requantize_reference -o /tmp/quant nmcu/rtl/npu/requantize.sv nmcu/simulation/testbenches/tb_requantize_reference.sv
           vvp /tmp/quant
+      - name: Four-lane banked NPU arithmetic
+        run: |
+          iverilog -g2012 -s tb_banked_random4 -o /tmp/banked_random4 nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random4.sv
+          vvp /tmp/banked_random4
