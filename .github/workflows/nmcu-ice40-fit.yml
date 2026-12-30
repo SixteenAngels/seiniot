@@ -73,6 +73,22 @@ jobs:
               grep -F 'Max frequency for clock' "reports/scan-seed${seed}.log" | tail -n 2 | tee -a reports/summary.txt || true
             done
           fi
+          echo "Two-lane fit-only scan harness; no physical pin map." | tee -a reports/summary.txt
+          set +e
+          timeout 180 yosys -p "read_verilog -sv $rtl nmcu/synthesis/scan_fit_wrapper.sv; hierarchy -top scan_fit_wrapper -chparam LANES 2; synth_ice40 -top scan_fit_wrapper -dsp -json reports/scan2.json; stat" > reports/scan2-yosys.log 2>&1
+          scan2_synth=$?
+          set -e
+          echo "two-lane scan Yosys exit: $scan2_synth" | tee -a reports/summary.txt
+          if [ "$scan2_synth" -eq 0 ]; then
+            set +e
+            timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed 1 --pcf-allow-unconstrained --json reports/scan2.json --asc reports/scan2.asc > reports/scan2-nextpnr.log 2>&1
+            scan2_pnr=$?
+            set -e
+            echo "two-lane scan nextpnr exit: $scan2_pnr at 24 MHz (unconstrained experiment)" | tee -a reports/summary.txt
+            tail -n 60 reports/scan2-nextpnr.log
+          else
+            tail -n 25 reports/scan2-yosys.log
+          fi
           cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
           if [ "$scan_synth" -ne 0 ] || [ "$scan_pnr" -ne 0 ]; then
             echo "::error::Candidate scan harness did not meet the 24 MHz fit/timing check. See the uploaded logs."
