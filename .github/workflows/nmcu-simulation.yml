@@ -45,3 +45,7 @@ jobs:
         run: |
           iverilog -g2012 -s tb_banked_random -o /tmp/banked_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random.sv
           vvp /tmp/banked_random
+      - name: End-to-end banked parallel convolution
+        run: |
+          iverilog -g2012 -s tb_banked_conv1d -o /tmp/banked_conv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv1d.sv
+          vvp /tmp/banked_conv
