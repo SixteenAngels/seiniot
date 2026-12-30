@@ -60,3 +60,7 @@ jobs:
         run: |
           iverilog -g2012 -s tb_banked_conv_faults -o /tmp/conv_faults nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_faults.sv
           vvp /tmp/conv_faults
+      - name: Independent requantization arithmetic
+        run: |
+          iverilog -g2012 -s tb_requantize_reference -o /tmp/quant nmcu/rtl/npu/requantize.sv nmcu/simulation/testbenches/tb_requantize_reference.sv
+          vvp /tmp/quant
