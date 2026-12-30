@@ -33,3 +33,7 @@ jobs:
         run: |
           yosys -p 'read_verilog -sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv; synth -top dot_engine; stat; check -assert'
           yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/npu/conv1d_top.sv; hierarchy -top conv1d_top; proc; opt; memory; opt; check -assert; stat'
+      - name: Banked DMA integration
+        run: |
+          iverilog -g2012 -s tb_banked_dma_bridge -o /tmp/bridge nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/memory/banked_dma_bridge.sv nmcu/simulation/testbenches/tb_banked_dma_bridge.sv
+          vvp /tmp/bridge
