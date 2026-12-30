@@ -56,3 +56,7 @@ jobs:
       - name: Integrated accelerator synthesis (reduced memory)
         run: |
           yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv; hierarchy -top banked_conv1d -chparam DEPTH 16; proc; opt; memory; opt; check -assert; stat'
+      - name: Integrated accelerator fault and reset tests
+        run: |
+          iverilog -g2012 -s tb_banked_conv_faults -o /tmp/conv_faults nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_faults.sv
+          vvp /tmp/conv_faults

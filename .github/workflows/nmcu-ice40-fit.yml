@@ -1,0 +1,45 @@
+name: Experimental iCE40 fit study
+on:
+  push:
+    branches: [v2-nmcu-experimental]
+    paths: ['nmcu/rtl/**', '.github/workflows/nmcu-ice40-fit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
+      - name: Synthesize and attempt candidate place and route
+        shell: bash
+        run: |
+          mkdir -p reports
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv"
+          echo "Candidate only: UP5K SG48, 24 MHz, no reviewed pin constraints. Not board validation." | tee reports/summary.txt
+          for mode in reduced default; do
+            if [ "$mode" = reduced ]; then override="-chparam DEPTH 16"; else override=""; fi
+            set +e
+            timeout 180 yosys -p "read_verilog -sv $rtl; hierarchy -top banked_conv1d $override; synth_ice40 -top banked_conv1d -dsp -json reports/$mode.json; stat" > "reports/$mode-yosys.log" 2>&1
+            synth_status=$?
+            set -e
+            echo "$mode Yosys exit: $synth_status (124 means timeout)" | tee -a reports/summary.txt
+            if [ "$synth_status" -eq 0 ]; then
+              set +e
+              timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed 1 --pcf-allow-unconstrained --json "reports/$mode.json" --asc "reports/$mode.asc" > "reports/$mode-nextpnr.log" 2>&1
+              pnr_status=$?
+              set -e
+              echo "$mode nextpnr exit: $pnr_status (0 is an unconstrained experimental route only)" | tee -a reports/summary.txt
+              tail -n 25 "reports/$mode-nextpnr.log"
+            else
+              tail -n 25 "reports/$mode-yosys.log"
+            fi
+          done
+          cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ice40-fit-study
+          path: reports/
