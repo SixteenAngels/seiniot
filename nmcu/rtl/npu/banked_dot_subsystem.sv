@@ -18,7 +18,8 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  logic [LANES*8-1:0] xs,ws;
  logic signed [31:0] mult_latched; logic [5:0] shift_latched; logic signed [7:0] zp_latched; logic relu_latched;
  logic [AW-1:0] xb,wb;logic [AW:0] len,index;
- integer lane;
+ localparam integer LANE_W=(LANES<=1)?1:$clog2(LANES);
+ logic [LANE_W-1:0] lane;
  typedef enum logic [3:0] {IDLE,START_ENGINE,XREQ,XWAIT,WREQ,WWAIT,FEED,WAIT_OUT} state_t;
  state_t state;
  logic [AW+1:0] xend,wend;
@@ -56,7 +57,7 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
   if(index+1==len) state<=WAIT_OUT;
   else begin index<=index+1'b1;lane<=0;state<=XREQ;end
  end
- end else begin index<=index+1'b1;lane<=lane+1;state<=XREQ;end
+ end else begin index<=index+1'b1;lane<=lane+1'b1;state<=XREQ;end
  WAIT_OUT: if(engine_out) begin npu_result<=engine_result;npu_done<=1;state<=IDLE;end
  default: state<=IDLE;
  endcase
