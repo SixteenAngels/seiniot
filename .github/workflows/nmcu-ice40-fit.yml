@@ -112,9 +112,27 @@ jobs:
             fi
             if [ "$lanes" -eq 4 ]; then frame4_synth=$frame_synth; frame4_pnr=$frame_pnr; fi
           done
+          frame4_all_ok=1
+          if [ "$frame4_synth" -eq 0 ]; then
+            echo "Framed four-lane 24 MHz routed seed sweep (no reviewed pins)." | tee -a reports/summary.txt
+            for seed in 1 2 3; do
+              set +e
+              timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed "$seed" --timing-allow-fail --pcf-allow-unconstrained --json reports/frame4.json --asc "reports/frame4-seed${seed}.asc" > "reports/frame4-seed${seed}.log" 2>&1
+              frame_seed_status=$?
+              set -e
+              frame_clock=$(grep -F "Max frequency for clock    'clk" "reports/frame4-seed${seed}.log" | tail -n 1 || true)
+              echo "framed seed $seed route exit: $frame_seed_status" | tee -a reports/summary.txt
+              echo "$frame_clock" | tee -a reports/summary.txt
+              if [ "$frame_seed_status" -ne 0 ] || [ -z "$frame_clock" ] || echo "$frame_clock" | grep -q 'FAIL'; then
+                frame4_all_ok=0
+              fi
+            done
+          else
+            frame4_all_ok=0
+          fi
           cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
-          if [ "$scan_synth" -ne 0 ] || [ "$scan_pnr" -ne 0 ] || [ "$frame4_synth" -ne 0 ] || [ "$frame4_pnr" -ne 0 ]; then
-            echo "::error::The scan harness or framed byte-stream top did not meet the 24 MHz fit/timing check. See the uploaded logs."
+          if [ "$scan_synth" -ne 0 ] || [ "$scan_pnr" -ne 0 ] || [ "$frame4_synth" -ne 0 ] || [ "$frame4_pnr" -ne 0 ] || [ "$frame4_all_ok" -ne 1 ]; then
+            echo "::error::The scan harness or framed byte-stream top did not meet the 24 MHz fit/timing checks across the configured seeds. See the uploaded logs."
             exit 1
           fi
       - uses: actions/upload-artifact@v4
