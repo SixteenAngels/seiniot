@@ -45,7 +45,7 @@ static void require(bool condition,const char *what) {
 }
 int main(int argc,char **argv) {
  Verilated::commandArgs(argc,argv);
- simulation s{};auto &d=s.dut;
+ simulation s;auto &d=s.dut;
  d.rst=1;d.req_valid=0;d.rsp_ready=0;
  for(int i=0;i<4;i++)tick(s);
  d.rst=0;tick(s);

@@ -7,7 +7,7 @@ module parallel_mac_pipe #(parameter LANES=8)(
  localparam integer LEAVES=1 << $clog2(LANES);
  // An INT8 product is 16 bits; the lane sum needs only log2(LANES) extra bits.
  localparam integer SUM_W=16+$clog2(LANES);
- wire signed [SUM_W-1:0] tree[1:2*LEAVES-1];
+ wire signed [SUM_W-1:0] tree[1:2*LEAVES-1] /* verilator split_var */;
  logic signed [SUM_W-1:0] pending_sum;
  logic pending;
  for(genvar i=0;i<LEAVES;i=i+1) begin: leaf

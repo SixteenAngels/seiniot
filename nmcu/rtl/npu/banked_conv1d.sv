@@ -16,18 +16,17 @@ module banked_conv1d #(parameter BANKS=4, DEPTH=256, AW=$clog2(BANKS*DEPTH), LAN
  logic [AW+1:0] in_end,weight_end,out_end,out_count;
  logic basic_invalid,invalid,npu_busy,npu_done,npu_error;logic signed [7:0] npu_result,held_result;
  logic sub_req,sub_we,sub_ready,sub_valid;logic [AW-1:0] sub_addr;logic [31:0] sub_wdata,sub_rdata;
- always_comb begin
-  busy=state!=IDLE;
-  invalid=(basic_invalid || in_end>BANKS*DEPTH || weight_end>BANKS*DEPTH || out_end>BANKS*DEPTH ||
+ // Keep request generation separate from ready/valid response logic.
+ assign busy=(state!=IDLE);
+ assign invalid=(basic_invalid || in_end>BANKS*DEPTH || weight_end>BANKS*DEPTH || out_end>BANKS*DEPTH ||
    ({2'b0,ob}<in_end && {2'b0,ib}<out_end) || ({2'b0,ob}<weight_end && {2'b0,wb}<out_end));
-  sub_req=(state==WRITE_RESULT) || (!busy && !start && host_req);
-  sub_we=(state==WRITE_RESULT) || host_we;
-  sub_addr=(state==WRITE_RESULT)?ob+index:host_addr;
-  sub_wdata=(state==WRITE_RESULT)?{{24{held_result[7]}},held_result}:host_wdata;
-  host_ready=!busy && !start && sub_ready;
-  host_valid=!busy && !start && sub_valid;
-  host_rdata=sub_rdata;
- end
+ assign sub_req=(state==WRITE_RESULT) || (!busy && !start && host_req);
+ assign sub_we=(state==WRITE_RESULT) || host_we;
+ assign sub_addr=(state==WRITE_RESULT)?ob+index:host_addr;
+ assign sub_wdata=(state==WRITE_RESULT)?{{24{held_result[7]}},held_result}:host_wdata;
+ assign host_ready=!busy && !start && sub_ready;
+ assign host_valid=!busy && !start && sub_valid;
+ assign host_rdata=sub_rdata;
  banked_dot_subsystem #(.BANKS(BANKS),.DEPTH(DEPTH),.AW(AW),.LANES(LANES)) engine(
   .clk(clk),.rst(rst),.host_req(sub_req),.host_we(sub_we),.host_addr(sub_addr),.host_wdata(sub_wdata),.host_ready(sub_ready),.host_valid(sub_valid),.host_rdata(sub_rdata),
   .dma_start(dma_start && !busy && !start),.dma_src(dma_src),.dma_dst(dma_dst),.dma_count(dma_count),.dma_busy(dma_busy),.dma_done(dma_done),.dma_error(dma_error),
