@@ -132,3 +132,19 @@ jobs:
           if grep -q '%Warning-UNOPTFLAT' "$RUNNER_TEMP/nmcu-frame-lint.log"; then echo 'Unexpected combinational dependency warning'; exit 1; fi
           verilator --cc --exe --build -j 2 --Wno-fatal --top-module nmcu_stream_top -GBANKS=4 -GDEPTH=16 -GLANES=4 -GTIMEOUT=32 --Mdir "$RUNNER_TEMP/nmcu_framed_cosim" -CFLAGS "-I$GITHUB_WORKSPACE/nmcu/host" -LDFLAGS "$RUNNER_TEMP/framed_host.o $RUNNER_TEMP/framed_codec.o" $sources "$GITHUB_WORKSPACE/nmcu/host/tests/tb_nmcu_framed_cosim.cpp"
           "$RUNNER_TEMP/nmcu_framed_cosim/Vnmcu_stream_top"
+      - name: Reproducible RTL cycle benchmarks
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nmcu-cycles"
+          echo 'lanes,samples,taps,cycles,outputs' > "$RUNNER_TEMP/nmcu-cycles/latency.csv"
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv"
+          for lanes in 1 2 4 8; do
+            iverilog -g2012 -s tb_conv_cycles -Ptb_conv_cycles.LANES=$lanes -o /tmp/conv_cycles $sources nmcu/simulation/testbenches/tb_conv_cycles.sv
+            vvp /tmp/conv_cycles | tee "$RUNNER_TEMP/bench-$lanes.log"
+            grep '^BENCH,' "$RUNNER_TEMP/bench-$lanes.log" | sed 's/^BENCH,//' >> "$RUNNER_TEMP/nmcu-cycles/latency.csv"
+          done
+          [ "$(wc -l < "$RUNNER_TEMP/nmcu-cycles/latency.csv")" -eq 9 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v13-rtl-cycles
+          path: ${{ runner.temp }}/nmcu-cycles/latency.csv
