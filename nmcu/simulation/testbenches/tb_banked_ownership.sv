@@ -53,7 +53,21 @@ module tb_banked_ownership;
   if(npu_error || $signed(npu_result)!==32) $fatal(1,"NPU result changed under contention");
   repeat(2) begin @(negedge clk);if(dma_busy || dma_done) $fatal(1,"DMA started late");end
   rd(0,1);rd(50,77);
-  $display("PASS host and DMA attempts cannot disturb NPU-owned banks");$finish;
+  // The reverse conflict must also be rejected: an NPU start while DMA runs
+  // is ignored and must not interrupt the copy or start later.
+  @(negedge clk);dma_src=0;dma_dst=40;dma_count=8;dma_start=1;
+  @(negedge clk);dma_start=0;
+  if(!dma_busy) $fatal(1,"DMA did not start");
+  npu_start=1;
+  @(negedge clk);npu_start=0;
+  while(!dma_done) begin
+   if(npu_busy || npu_done) $fatal(1,"NPU start was accepted during DMA");
+   @(negedge clk);
+  end
+  if(dma_error || npu_busy || npu_done) $fatal(1,"DMA contention failure");
+  repeat(2) begin @(negedge clk);if(npu_busy || npu_done) $fatal(1,"NPU started late");end
+  rd(40,1);rd(47,1);
+  $display("PASS host, DMA and NPU contention in both directions");$finish;
  end
  initial begin #100000;$fatal(1,"timeout");end
 endmodule
