@@ -43,8 +43,10 @@ module tb_banked_conv_quant;
  end
  samples=0;taps=1;
  @(negedge clk);start=1;@(negedge clk);start=0;
- if(!done || !error)$fatal(1,"zero samples accepted");
+ while(!done) @(negedge clk);
+  if(!error)$fatal(1,"zero samples accepted");
  $display("PASS 40 randomized convolution quantization cases");$finish;
  end
  initial begin #2000000;$fatal(1,"timeout");end
 endmodule
+

@@ -31,8 +31,10 @@ module tb_banked_conv1d;
  rd(32,4);rd(33,-7);rd(34,2);
  output_base=16;
  @(negedge clk);start=1;@(negedge clk);start=0;
- if(!done || !error)$fatal(1,"overlap accepted");
+ while(!done) @(negedge clk);
+  if(!error)$fatal(1,"overlap accepted");
  $display("PASS DMA banked parallel convolution");$finish;
  end
  initial begin #30000;$fatal(1,"timeout");end
 endmodule
+

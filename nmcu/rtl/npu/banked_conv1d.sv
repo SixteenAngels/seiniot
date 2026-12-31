@@ -9,19 +9,17 @@ module banked_conv1d #(parameter BANKS=4, DEPTH=256, AW=$clog2(BANKS*DEPTH), LAN
  input logic [AW:0] samples,taps,input logic signed [31:0] multiplier,input logic [5:0] shift,input logic signed [7:0] zero_point,input logic relu,
  output logic busy,done,error
 );
- typedef enum logic [2:0] {IDLE,ISSUE,WAIT_NPU,WRITE_RESULT} state_t;
+ typedef enum logic [2:0] {IDLE,CALC_RANGES,CALC_OUTPUT,VALIDATE,ISSUE,WAIT_NPU,WRITE_RESULT} state_t;
  state_t state;
  logic [AW-1:0] ib,wb,ob;logic [AW:0] n,k,index;
  logic signed [31:0] mult;logic [5:0] sh;logic signed [7:0] zp;logic activation;
  logic [AW+1:0] in_end,weight_end,out_end,out_count;
- logic invalid,npu_busy,npu_done,npu_error;logic signed [7:0] npu_result,held_result;
+ logic basic_invalid,invalid,npu_busy,npu_done,npu_error;logic signed [7:0] npu_result,held_result;
  logic sub_req,sub_we,sub_ready,sub_valid;logic [AW-1:0] sub_addr;logic [31:0] sub_wdata,sub_rdata;
  always_comb begin
   busy=state!=IDLE;
-  out_count={1'b0,samples}-{1'b0,taps}+1'b1;
-  in_end={2'b0,input_base}+{1'b0,samples};weight_end={2'b0,weight_base}+{1'b0,taps};out_end={2'b0,output_base}+out_count;
-  invalid=(samples==0 || taps==0 || taps>samples || in_end>BANKS*DEPTH || weight_end>BANKS*DEPTH || out_end>BANKS*DEPTH ||
-   ({2'b0,output_base}<in_end && {2'b0,input_base}<out_end) || ({2'b0,output_base}<weight_end && {2'b0,weight_base}<out_end));
+  invalid=(basic_invalid || in_end>BANKS*DEPTH || weight_end>BANKS*DEPTH || out_end>BANKS*DEPTH ||
+   ({2'b0,ob}<in_end && {2'b0,ib}<out_end) || ({2'b0,ob}<weight_end && {2'b0,wb}<out_end));
   sub_req=(state==WRITE_RESULT) || (!busy && !start && host_req);
   sub_we=(state==WRITE_RESULT) || host_we;
   sub_addr=(state==WRITE_RESULT)?ob+index:host_addr;
@@ -36,15 +34,21 @@ module banked_conv1d #(parameter BANKS=4, DEPTH=256, AW=$clog2(BANKS*DEPTH), LAN
   .npu_start(state==ISSUE),.x_base(ib+index),.w_base(wb),.length(k),.multiplier(mult),.shift(sh),.zero_point(zp),.relu(activation),
   .npu_busy(npu_busy),.npu_done(npu_done),.npu_error(npu_error),.npu_result(npu_result));
  always_ff @(posedge clk) begin
-  if(rst) begin state<=IDLE;done<=0;error<=0;ib<=0;wb<=0;ob<=0;n<=0;k<=0;index<=0;mult<=0;sh<=0;zp<=0;activation<=0;held_result<=0;end
+  if(rst) begin state<=IDLE;done<=0;error<=0;ib<=0;wb<=0;ob<=0;n<=0;k<=0;index<=0;mult<=0;sh<=0;zp<=0;activation<=0;held_result<=0;in_end<=0;weight_end<=0;out_end<=0;out_count<=0;basic_invalid<=0;end
   else begin
    done<=0;
    case(state)
     IDLE: if(start && !dma_busy && !dma_start) begin
-     error<=invalid;
-     if(invalid) done<=1;
-     else begin ib<=input_base;wb<=weight_base;ob<=output_base;n<=samples;k<=taps;index<=0;mult<=multiplier;sh<=shift;zp<=zero_point;activation<=relu;state<=ISSUE;end
+     error<=0;ib<=input_base;wb<=weight_base;ob<=output_base;n<=samples;k<=taps;index<=0;
+     mult<=multiplier;sh<=shift;zp<=zero_point;activation<=relu;state<=CALC_RANGES;
     end
+    CALC_RANGES: begin
+     basic_invalid<=(n==0 || k==0 || k>n);
+     in_end<={2'b0,ib}+{1'b0,n};weight_end<={2'b0,wb}+{1'b0,k};
+     out_count<={1'b0,n}-{1'b0,k}+1'b1;state<=CALC_OUTPUT;
+    end
+    CALC_OUTPUT: begin out_end<={2'b0,ob}+out_count;state<=VALIDATE;end
+    VALIDATE: if(invalid) begin error<=1;done<=1;state<=IDLE;end else state<=ISSUE;
     ISSUE: state<=WAIT_NPU;
     WAIT_NPU: if(npu_done) begin
      if(npu_error) begin error<=1;done<=1;state<=IDLE;end
@@ -59,3 +63,4 @@ module banked_conv1d #(parameter BANKS=4, DEPTH=256, AW=$clog2(BANKS*DEPTH), LAN
   end
  end
 endmodule
+

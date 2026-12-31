@@ -30,4 +30,5 @@ Descriptor writes are rejected while either engine is active. Base values outsid
 The accelerator performs single-channel valid 1D cross-correlation, not general 2D convolution. Quantization uses signed multiplication, arithmetic right shift (floor for negative values), output zero-point addition, optional ReLU and INT8 saturation. It does not implement bias, input/weight zero-point compensation, round-to-nearest or guaranteed TFLite compatibility.
 
 The current underlying design requires `BANKS >= 3` and an address space that fits in this 16-bit byte-addressed register map. Use a reviewed board, protocol timing, voltage levels, pin assignments and clock-domain crossing implementation before hardware testing. The interface is not authenticated and is suitable only for controlled experimentation.
-\nThe portable C host library and mock-based software tests are in [`nmcu/host`](../../host/README.md). They require a separately implemented transport.\n
+
+The portable C host library and mock-based software tests are in [`nmcu/host`](../../host/README.md). They require a separately implemented transport.

@@ -41,8 +41,10 @@ module tb_banked_conv_random;
  end
  samples=0;taps=1;
  @(negedge clk);start=1;@(negedge clk);start=0;
- if(!done || !error)$fatal(1,"zero samples accepted");
+ while(!done) @(negedge clk);
+  if(!error)$fatal(1,"zero samples accepted");
  $display("PASS randomized convolution and invalid geometry");$finish;
  end
  initial begin #2000000;$fatal(1,"timeout");end
 endmodule
+

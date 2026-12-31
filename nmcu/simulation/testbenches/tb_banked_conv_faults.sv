@@ -20,7 +20,8 @@ module tb_banked_conv_faults;
  task automatic rejected(input integer ib,input integer wb,input integer ob,input integer n,input integer k);
  @(negedge clk);input_base=ib;weight_base=wb;output_base=ob;samples=n;taps=k;start=1;
  @(negedge clk);start=0;
- if(!done || !error || busy)$fatal(1,"invalid descriptor accepted");
+ while(!done)@(negedge clk);
+ if(!error || busy)$fatal(1,"invalid descriptor accepted");
  endtask
  task automatic copy_error(input integer s,input integer d,input integer c);
  @(negedge clk);dma_src=s;dma_dst=d;dma_count=c;dma_start=1;
@@ -50,3 +51,4 @@ module tb_banked_conv_faults;
  end
  initial begin #60000;$fatal(1,"timeout");end
 endmodule
+
