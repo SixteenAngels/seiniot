@@ -95,3 +95,9 @@ jobs:
         run: |
           iverilog -g2012 -s tb_banked_conv_fullmem -o /tmp/fullmem nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_fullmem.sv
           vvp /tmp/fullmem
+      - name: Portable host register interface
+        run: |
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv"
+          iverilog -g2012 -s tb_nmcu_mmio -o /tmp/nmcu_mmio $sources nmcu/simulation/testbenches/tb_nmcu_mmio.sv
+          vvp /tmp/nmcu_mmio
+          yosys -p "read_verilog -sv $sources; hierarchy -top nmcu_mmio -chparam DEPTH 16; proc; opt; memory; opt; check -assert; stat"
