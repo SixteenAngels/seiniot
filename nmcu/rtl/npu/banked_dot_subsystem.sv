@@ -11,8 +11,9 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  output logic npu_busy,npu_done,npu_error,output logic signed [7:0] npu_result
 );
  localparam integer BW=(LANES+BANKS<=1)?1:$clog2(LANES+BANKS+1);
- logic [BANKS-1:0] req,we,ready,valid,active;
+ logic [BANKS-1:0] req,we,ready,valid,active,active_q;
  logic [BANKS*AW-1:0] addr;
+ logic [BANKS*AW-1:0] xaddr_q,waddr_q;
  logic [BANKS*32-1:0] wdata,rdata;
  logic dreq,dwe,dready,dvalid;logic [AW-1:0] daddr;logic [31:0] dwdata,drdata;
  logic engine_start,engine_valid,engine_ready,engine_out;
@@ -25,7 +26,7 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  logic [BW:0] lane_index [0:BANKS-1];
  logic [AW+1:0] xend,wend,next_group,next_batch_global;
  logic [BW:0] next_batch;
- typedef enum logic [3:0] {IDLE,START_ENGINE,XREQ,XWAIT,WREQ,WWAIT,FEED,WAIT_OUT} state_t;
+ typedef enum logic [3:0] {IDLE,START_ENGINE,PREP_BATCH,XREQ,XWAIT,WREQ,WWAIT,FEED,WAIT_OUT} state_t;
  state_t state;
  assign xend={2'b0,x_base}+{1'b0,length};assign wend={2'b0,w_base}+{1'b0,length};
  assign next_group={1'b0,group_index}+(AW+2)'(LANES);
@@ -44,8 +45,8 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
   req='0;we='0;addr='0;wdata='0;
   if(state==XREQ || state==WREQ) begin
    for(integer p=0;p<BANKS;p=p+1) begin
-    req[p]=active[p];
-    addr[p*AW+:AW]=(state==XREQ)?xb+operand_index[p][AW-1:0]:wb+operand_index[p][AW-1:0];
+    req[p]=active_q[p];
+    addr[p*AW+:AW]=(state==XREQ)?xaddr_q[p*AW+:AW]:waddr_q[p*AW+:AW];
    end
   end else if(!npu_busy) begin
    req[0]=dreq;we[0]=dwe;addr[0+:AW]=daddr;wdata[0+:32]=dwdata;
@@ -56,7 +57,7 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  banked_scratchpad #(.BANKS(BANKS),.DEPTH(DEPTH),.WIDTH(32),.AW(AW)) mem(.clk(clk),.rst(rst),.req(req),.we(we),.addr(addr),.wdata(wdata),.ready(ready),.valid(valid),.rdata(rdata));
  dot_engine #(.LANES(LANES)) engine(.clk(clk),.rst(rst),.start(engine_start),.length(len),.multiplier(mult_latched),.shift(shift_latched),.zero_point(zp_latched),.relu(relu_latched),.in_valid(engine_valid),.in_ready(engine_ready),.x(xs),.w(ws),.out_valid(engine_out),.out_ready(1'b1),.result(engine_result));
  always_ff @(posedge clk) begin
-  if(rst) begin state<=IDLE;npu_done<=0;npu_error<=0;npu_result<=0;xs<=0;ws<=0;mult_latched<=0;shift_latched<=0;zp_latched<=0;relu_latched<=0;xb<=0;wb<=0;len<=0;group_index<=0;batch_offset<=0;end
+  if(rst) begin state<=IDLE;npu_done<=0;npu_error<=0;npu_result<=0;xs<=0;ws<=0;mult_latched<=0;shift_latched<=0;zp_latched<=0;relu_latched<=0;xb<=0;wb<=0;len<=0;group_index<=0;batch_offset<=0;active_q<=0;xaddr_q<=0;waddr_q<=0;end
   else begin
    npu_done<=0;
    case(state)
@@ -65,22 +66,31 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
      if(length==0 || length>65535 || xend>BANKS*DEPTH || wend>BANKS*DEPTH) begin npu_error<=1;npu_done<=1;end
      else begin mult_latched<=multiplier;shift_latched<=shift;zp_latched<=zero_point;relu_latched<=relu;xb<=x_base;wb<=w_base;len<=length;group_index<=0;batch_offset<=0;xs<=0;ws<=0;state<=START_ENGINE;end
     end
-    START_ENGINE: state<=XREQ;
+    START_ENGINE: state<=PREP_BATCH;
+    // Register addresses and masks before arbitration to shorten the memory path.
+    PREP_BATCH: begin
+     active_q<=active;
+     for(integer p=0;p<BANKS;p=p+1) begin
+      xaddr_q[p*AW+:AW]<=xb+operand_index[p][AW-1:0];
+      waddr_q[p*AW+:AW]<=wb+operand_index[p][AW-1:0];
+     end
+     state<=XREQ;
+    end
     // Active requests address consecutive distinct banks; all must be granted.
-    XREQ: if((ready&active)==active && active!=0)state<=XWAIT;
-    XWAIT: if((valid&active)==active && active!=0) begin
-     for(integer p=0;p<BANKS;p=p+1)if(active[p])xs[lane_index[p]*8+:8]<=rdata[p*32+:8];
+    XREQ: if((ready&active_q)==active_q && active_q!=0)state<=XWAIT;
+    XWAIT: if((valid&active_q)==active_q && active_q!=0) begin
+     for(integer p=0;p<BANKS;p=p+1)if(active_q[p])xs[lane_index[p]*8+:8]<=rdata[p*32+:8];
      state<=WREQ;
     end
-    WREQ: if((ready&active)==active && active!=0)state<=WWAIT;
-    WWAIT: if((valid&active)==active && active!=0) begin
-     for(integer p=0;p<BANKS;p=p+1)if(active[p])ws[lane_index[p]*8+:8]<=rdata[p*32+:8];
-     if(next_batch<(BW+1)'(LANES) && next_batch_global<{1'b0,len}) begin batch_offset<=next_batch[BW-1:0];state<=XREQ;end
+    WREQ: if((ready&active_q)==active_q && active_q!=0)state<=WWAIT;
+    WWAIT: if((valid&active_q)==active_q && active_q!=0) begin
+     for(integer p=0;p<BANKS;p=p+1)if(active_q[p])ws[lane_index[p]*8+:8]<=rdata[p*32+:8];
+     if(next_batch<(BW+1)'(LANES) && next_batch_global<{1'b0,len}) begin batch_offset<=next_batch[BW-1:0];state<=PREP_BATCH;end
      else state<=FEED;
     end
     FEED: if(engine_ready) begin
      if(next_group>={1'b0,len})state<=WAIT_OUT;
-     else begin group_index<=next_group[AW:0];batch_offset<=0;state<=XREQ;end
+     else begin group_index<=next_group[AW:0];batch_offset<=0;state<=PREP_BATCH;end
     end
     WAIT_OUT: if(engine_out) begin npu_result<=engine_result;npu_done<=1;state<=IDLE;end
     default:state<=IDLE;
