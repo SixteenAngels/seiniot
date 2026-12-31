@@ -15,4 +15,4 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic -I. nmcu_host.c tests/test_nmcu_host
 /tmp/test_nmcu_host
 ```
 
-Those tests exercise the C library using a mock register transport. They do not demonstrate MCU firmware compilation, real SPI communication or MCU-to-FPGA electrical behavior. The SystemVerilog MMIO test is a separate RTL simulation and does not execute this C library.
+The unit tests exercise the C library using a mock register transport. The GitHub workflow also includes a Verilator co-simulation that links this C library to the actual MMIO RTL through a simulated synchronous bus, including DMA and convolution. These tests do not demonstrate MCU firmware compilation, real SPI communication or MCU-to-FPGA electrical behavior.

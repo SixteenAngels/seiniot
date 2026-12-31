@@ -105,3 +105,10 @@ jobs:
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -Inmcu/host nmcu/host/nmcu_host.c nmcu/host/tests/test_nmcu_host.c -o /tmp/test_nmcu_host
           /tmp/test_nmcu_host
+      - name: C host driving RTL through simulated register bus
+        run: |
+          sudo apt-get install -y verilator
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -Inmcu/host -c nmcu/host/nmcu_host.c -o "$RUNNER_TEMP/nmcu_host.o"
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv"
+          verilator --cc --exe --build -j 2 --Wno-fatal --top-module nmcu_mmio -GBANKS=4 -GDEPTH=16 -GLANES=4 --Mdir "$RUNNER_TEMP/nmcu_cosim" -CFLAGS "-I$GITHUB_WORKSPACE/nmcu/host" -LDFLAGS "$RUNNER_TEMP/nmcu_host.o" $sources "$GITHUB_WORKSPACE/nmcu/host/tests/tb_nmcu_host_cosim.cpp"
+          "$RUNNER_TEMP/nmcu_cosim/Vnmcu_mmio"

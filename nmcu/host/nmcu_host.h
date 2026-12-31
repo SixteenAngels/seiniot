@@ -3,6 +3,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Callbacks are synchronous register transactions, implemented by the adapter.
  * Return 0 on success, +1 for a device-rejected transaction, -1 for transport
  * failure. In particular, a transport failure may leave command outcome unknown. */
@@ -32,4 +36,7 @@ nmcu_result nmcu_start_copy(nmcu_host *host, uint32_t source, uint32_t destinati
 nmcu_result nmcu_start_convolution(nmcu_host *host, const nmcu_conv_job *job);
 nmcu_result nmcu_wait(nmcu_host *host, nmcu_engine engine, uint32_t max_polls, uint32_t *last_status);
 nmcu_result nmcu_clear(nmcu_host *host, bool convolution, bool dma);
+#ifdef __cplusplus
+}
+#endif
 #endif
