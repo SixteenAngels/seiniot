@@ -89,9 +89,32 @@ jobs:
           else
             tail -n 25 reports/scan2-yosys.log
           fi
+          frame4_synth=255
+          frame4_pnr=255
+          frame_rtl="$rtl nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/host/nmcu_frame_bridge.sv nmcu/rtl/host/nmcu_stream_top.sv"
+          echo "Framed synchronous-byte top with full memory; no physical SPI or reviewed pin map." | tee -a reports/summary.txt
+          for lanes in 4 2; do
+            set +e
+            timeout 180 yosys -p "read_verilog -sv $frame_rtl; hierarchy -top nmcu_stream_top -chparam LANES $lanes; synth_ice40 -top nmcu_stream_top -dsp -json reports/frame${lanes}.json; stat" > "reports/frame${lanes}-yosys.log" 2>&1
+            frame_synth=$?
+            set -e
+            frame_pnr=255
+            echo "framed ${lanes}-lane Yosys exit: $frame_synth" | tee -a reports/summary.txt
+            if [ "$frame_synth" -eq 0 ]; then
+              set +e
+              timeout 120 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed 1 --pcf-allow-unconstrained --json "reports/frame${lanes}.json" --asc "reports/frame${lanes}.asc" > "reports/frame${lanes}-nextpnr.log" 2>&1
+              frame_pnr=$?
+              set -e
+              echo "framed ${lanes}-lane nextpnr exit: $frame_pnr at 24 MHz (unconstrained experiment)" | tee -a reports/summary.txt
+              tail -n 60 "reports/frame${lanes}-nextpnr.log"
+            else
+              tail -n 25 "reports/frame${lanes}-yosys.log"
+            fi
+            if [ "$lanes" -eq 4 ]; then frame4_synth=$frame_synth; frame4_pnr=$frame_pnr; fi
+          done
           cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
-          if [ "$scan_synth" -ne 0 ] || [ "$scan_pnr" -ne 0 ]; then
-            echo "::error::Candidate scan harness did not meet the 24 MHz fit/timing check. See the uploaded logs."
+          if [ "$scan_synth" -ne 0 ] || [ "$scan_pnr" -ne 0 ] || [ "$frame4_synth" -ne 0 ] || [ "$frame4_pnr" -ne 0 ]; then
+            echo "::error::The scan harness or framed byte-stream top did not meet the 24 MHz fit/timing check. See the uploaded logs."
             exit 1
           fi
       - uses: actions/upload-artifact@v4
