@@ -8,7 +8,7 @@ module nmcu_mmio #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH),LANES=4)(
 );
  localparam integer WORDS=BANKS*DEPTH;
  localparam logic [15:0] MEM_BASE=16'h1000;
- typedef enum logic [1:0] {IDLE,MEM_ACCEPT,MEM_RESPONSE} state_t;
+ typedef enum logic [1:0] {IDLE,MEM_ACCEPT,MEM_RESPONSE,MEM_WRITE_ACK} state_t;
  state_t state;
  logic [AW-1:0] ib,wb,ob,ds,dd;
  logic [AW:0] n,k,dc;
@@ -82,9 +82,11 @@ module nmcu_mmio #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH),LANES=4)(
      end else begin rsp_valid<=1;rsp_error<=1;end
     end
     MEM_ACCEPT: if(hready) begin
-     if(mem_we) begin rsp_valid<=1;rsp_error<=0;rsp_rdata<=0;state<=IDLE;end
+     if(mem_we) state<=MEM_WRITE_ACK;
      else state<=MEM_RESPONSE;
     end
+    // Decouple the memory grant path from the response register enables.
+    MEM_WRITE_ACK: begin rsp_valid<=1;rsp_error<=0;rsp_rdata<=0;state<=IDLE;end
     MEM_RESPONSE: if(hvalid) begin rsp_valid<=1;rsp_error<=0;rsp_rdata<=hrdata;state<=IDLE;end
     default: state<=IDLE;
    endcase

@@ -26,13 +26,15 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  logic [BW:0] lane_index [0:BANKS-1];
  logic [AW+1:0] xend,wend,next_group,next_batch_global;
  logic [BW:0] next_batch;
+ logic npu_owner;
  typedef enum logic [3:0] {IDLE,VALIDATE_INPUTS,START_ENGINE,PREP_BATCH,XREQ,XWAIT,WREQ,WWAIT,FEED,WAIT_OUT} state_t;
  state_t state;
  assign xend={2'b0,xb}+{1'b0,len};assign wend={2'b0,wb}+{1'b0,len};
  assign next_group={1'b0,group_index}+(AW+2)'(LANES);
  assign next_batch={1'b0,batch_offset}+(BW+1)'(BANKS);
  assign next_batch_global={1'b0,group_index}+(AW+2)'(next_batch);
- assign npu_busy=(state!=IDLE);
+ // Keep the widely used ownership signal registered to reduce control fanout.
+ assign npu_busy=npu_owner;
  assign host_ready=!npu_busy && ready[1];assign host_valid=!npu_busy && valid[1];assign host_rdata=rdata[32+:32];
  assign dready=!npu_busy && ready[0];assign dvalid=!npu_busy && valid[0];assign drdata=rdata[0+:32];
  assign engine_start=state==START_ENGINE;assign engine_valid=state==FEED;
@@ -57,18 +59,18 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  banked_scratchpad #(.BANKS(BANKS),.DEPTH(DEPTH),.WIDTH(32),.AW(AW)) mem(.clk(clk),.rst(rst),.req(req),.we(we),.addr(addr),.wdata(wdata),.ready(ready),.valid(valid),.rdata(rdata));
  dot_engine #(.LANES(LANES)) engine(.clk(clk),.rst(rst),.start(engine_start),.length(len),.multiplier(mult_latched),.shift(shift_latched),.zero_point(zp_latched),.relu(relu_latched),.in_valid(engine_valid),.in_ready(engine_ready),.x(xs),.w(ws),.out_valid(engine_out),.out_ready(1'b1),.result(engine_result));
  always_ff @(posedge clk) begin
-  if(rst) begin state<=IDLE;npu_done<=0;npu_error<=0;npu_result<=0;xs<=0;ws<=0;mult_latched<=0;shift_latched<=0;zp_latched<=0;relu_latched<=0;xb<=0;wb<=0;len<=0;group_index<=0;batch_offset<=0;active_q<=0;xaddr_q<=0;waddr_q<=0;end
+  if(rst) begin state<=IDLE;npu_owner<=0;npu_done<=0;npu_error<=0;npu_result<=0;xs<=0;ws<=0;mult_latched<=0;shift_latched<=0;zp_latched<=0;relu_latched<=0;xb<=0;wb<=0;len<=0;group_index<=0;batch_offset<=0;active_q<=0;xaddr_q<=0;waddr_q<=0;end
   else begin
    npu_done<=0;
    case(state)
     IDLE: if(npu_start && !dma_busy && !dma_start) begin
-     npu_error<=0;
+     npu_error<=0;npu_owner<=1;
      mult_latched<=multiplier;shift_latched<=shift;zp_latched<=zero_point;relu_latched<=relu;
      xb<=x_base;wb<=w_base;len<=length;group_index<=0;batch_offset<=0;xs<=0;ws<=0;
      state<=VALIDATE_INPUTS;
     end
     VALIDATE_INPUTS: if(len==0 || len>65535 || xend>BANKS*DEPTH || wend>BANKS*DEPTH) begin
-     npu_error<=1;npu_done<=1;state<=IDLE;
+     npu_error<=1;npu_done<=1;npu_owner<=0;state<=IDLE;
     end else state<=START_ENGINE;
     START_ENGINE: state<=PREP_BATCH;
     // Register addresses and masks before arbitration to shorten the memory path.
@@ -98,8 +100,8 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
      if(next_group>={1'b0,len})state<=WAIT_OUT;
      else begin group_index<=next_group[AW:0];batch_offset<=0;state<=PREP_BATCH;end
     end
-    WAIT_OUT: if(engine_out) begin npu_result<=engine_result;npu_done<=1;state<=IDLE;end
-    default:state<=IDLE;
+    WAIT_OUT: if(engine_out) begin npu_result<=engine_result;npu_done<=1;npu_owner<=0;state<=IDLE;end
+    default:begin npu_owner<=0;state<=IDLE;end
    endcase
   end
  end
