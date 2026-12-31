@@ -71,6 +71,23 @@ int main(int argc,char **argv) {
   require(value==expected[i],"output mismatch");
  }
  require(nmcu_clear(&h,true,false)==NMCU_OK,"clear convolution status");
+ // Exercise signed multiplier, nonzero shift and zero point through C packing and RTL.
+ job.multiplier=-3;job.shift=1;job.output_zero_point=-2;job.relu=false;
+ require(nmcu_start_convolution(&h,&job)==NMCU_OK,"start signed quantization");
+ require(nmcu_wait(&h,NMCU_CONV,500,&status)==NMCU_OK,"signed quantization completion");
+ const uint32_t scaled[3]={0xfffffff8u,8,0xfffffffbu};
+ for(unsigned i=0;i<3;i++){
+  require(nmcu_scratch_read(&h,32+i,&value)==NMCU_OK && value==scaled[i],"signed quantization result");
+ }
+ require(nmcu_clear(&h,true,false)==NMCU_OK,"clear signed quantization status");
+ job.relu=true;
+ require(nmcu_start_convolution(&h,&job)==NMCU_OK,"start ReLU quantization");
+ require(nmcu_wait(&h,NMCU_CONV,500,&status)==NMCU_OK,"ReLU completion");
+ const uint32_t activated[3]={0xfffffffeu,8,0xfffffffeu};
+ for(unsigned i=0;i<3;i++){
+  require(nmcu_scratch_read(&h,32+i,&value)==NMCU_OK && value==activated[i],"ReLU result");
+ }
+ require(nmcu_clear(&h,true,false)==NMCU_OK,"clear ReLU status");
  require(nmcu_scratch_read(&h,64,&value)==NMCU_EINVAL,"client rejects invalid memory");
  require(sim_read(&s,0x1001,&value)==1,"RTL rejects unaligned access");
  require(sim_write(&s,0x0008,3)==1,"RTL rejects simultaneous starts");
