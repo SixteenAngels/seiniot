@@ -12,6 +12,19 @@ module tb_banked_varbanks #(parameter BANKS=3, LANES=4);
  logic host_ready,host_valid,dma_busy,dma_done,dma_error,npu_busy,npu_done,npu_error;
  integer x,w,expected,seed=31201,n;
  banked_dot_subsystem #(.BANKS(BANKS),.DEPTH(16),.LANES(LANES)) dut(.*);
+ // The NPU's fixed-latency reads depend on every active bank granting at once
+ // and returning the corresponding response on the following cycle.
+ logic [BANKS-1:0] expected_responses=0;
+ always @(posedge clk) begin
+  if(rst || !npu_busy) expected_responses<=0;
+  else expected_responses<=dut.req;
+ end
+ always @(negedge clk) if(!rst && npu_busy) begin
+  if((dut.ready & dut.req)!==dut.req || (dut.we & dut.req)!==0)
+   $fatal(1,"banks %0d lanes %0d: NPU bank request not granted",BANKS,LANES);
+  if((dut.valid & expected_responses)!==expected_responses)
+   $fatal(1,"banks %0d lanes %0d: missing synchronous read response",BANKS,LANES);
+ end
  task automatic wr(input integer a,input integer v);
   @(negedge clk);host_req=1;host_we=1;host_addr=a;host_wdata=v;
   do @(negedge clk); while(!host_ready);

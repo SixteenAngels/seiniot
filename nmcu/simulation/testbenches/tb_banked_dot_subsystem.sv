@@ -24,7 +24,8 @@ module tb_banked_dot_subsystem;
  length=0;
  @(negedge clk);npu_start=1;
  @(negedge clk);npu_start=0;
- if(!npu_done || !npu_error) $fatal(1,"zero length accepted");
+ while(!npu_done) @(negedge clk);
+ if(!npu_error) $fatal(1,"zero length accepted");
  $display("PASS banked NPU");$finish;
  end
  initial begin #30000;$fatal(1,"timeout");end

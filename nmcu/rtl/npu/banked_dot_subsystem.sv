@@ -26,9 +26,9 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  logic [BW:0] lane_index [0:BANKS-1];
  logic [AW+1:0] xend,wend,next_group,next_batch_global;
  logic [BW:0] next_batch;
- typedef enum logic [3:0] {IDLE,START_ENGINE,PREP_BATCH,XREQ,XWAIT,WREQ,WWAIT,FEED,WAIT_OUT} state_t;
+ typedef enum logic [3:0] {IDLE,VALIDATE_INPUTS,START_ENGINE,PREP_BATCH,XREQ,XWAIT,WREQ,WWAIT,FEED,WAIT_OUT} state_t;
  state_t state;
- assign xend={2'b0,x_base}+{1'b0,length};assign wend={2'b0,w_base}+{1'b0,length};
+ assign xend={2'b0,xb}+{1'b0,len};assign wend={2'b0,wb}+{1'b0,len};
  assign next_group={1'b0,group_index}+(AW+2)'(LANES);
  assign next_batch={1'b0,batch_offset}+(BW+1)'(BANKS);
  assign next_batch_global={1'b0,group_index}+(AW+2)'(next_batch);
@@ -63,9 +63,13 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
    case(state)
     IDLE: if(npu_start && !dma_busy && !dma_start) begin
      npu_error<=0;
-     if(length==0 || length>65535 || xend>BANKS*DEPTH || wend>BANKS*DEPTH) begin npu_error<=1;npu_done<=1;end
-     else begin mult_latched<=multiplier;shift_latched<=shift;zp_latched<=zero_point;relu_latched<=relu;xb<=x_base;wb<=w_base;len<=length;group_index<=0;batch_offset<=0;xs<=0;ws<=0;state<=START_ENGINE;end
+     mult_latched<=multiplier;shift_latched<=shift;zp_latched<=zero_point;relu_latched<=relu;
+     xb<=x_base;wb<=w_base;len<=length;group_index<=0;batch_offset<=0;xs<=0;ws<=0;
+     state<=VALIDATE_INPUTS;
     end
+    VALIDATE_INPUTS: if(len==0 || len>65535 || xend>BANKS*DEPTH || wend>BANKS*DEPTH) begin
+     npu_error<=1;npu_done<=1;state<=IDLE;
+    end else state<=START_ENGINE;
     START_ENGINE: state<=PREP_BATCH;
     // Register addresses and masks before arbitration to shorten the memory path.
     PREP_BATCH: begin
@@ -76,14 +80,16 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
      end
      state<=XREQ;
     end
-    // Active requests address consecutive distinct banks; all must be granted.
-    XREQ: if((ready&active_q)==active_q && active_q!=0)state<=XWAIT;
-    XWAIT: if((valid&active_q)==active_q && active_q!=0) begin
+    // NPU ownership excludes host and DMA. Active addresses are in range and
+    // consecutive, so each uses a different bank and is granted immediately.
+    // The synchronous RAM presents each requested result in the next state.
+    XREQ: state<=XWAIT;
+    XWAIT: begin
      for(integer p=0;p<BANKS;p=p+1)if(active_q[p])xs[lane_index[p]*8+:8]<=rdata[p*32+:8];
      state<=WREQ;
     end
-    WREQ: if((ready&active_q)==active_q && active_q!=0)state<=WWAIT;
-    WWAIT: if((valid&active_q)==active_q && active_q!=0) begin
+    WREQ: state<=WWAIT;
+    WWAIT: begin
      for(integer p=0;p<BANKS;p=p+1)if(active_q[p])ws[lane_index[p]*8+:8]<=rdata[p*32+:8];
      if(next_batch<(BW+1)'(LANES) && next_batch_global<{1'b0,len}) begin batch_offset<=next_batch[BW-1:0];state<=PREP_BATCH;end
      else state<=FEED;

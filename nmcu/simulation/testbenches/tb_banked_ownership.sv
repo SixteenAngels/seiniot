@@ -11,6 +11,17 @@ module tb_banked_ownership;
  logic signed [7:0] zero_point=0,npu_result;
  logic host_ready,host_valid,dma_busy,dma_done,dma_error,npu_busy,npu_done,npu_error;
  banked_dot_subsystem #(.BANKS(4),.DEPTH(16),.LANES(4)) dut(.*);
+ logic [3:0] expected_responses=0;
+ always @(posedge clk) begin
+  if(rst || !npu_busy) expected_responses<=0;
+  else expected_responses<=dut.req;
+ end
+ always @(negedge clk) if(!rst && npu_busy) begin
+  if((dut.ready & dut.req)!==dut.req || (dut.we & dut.req)!==0)
+   $fatal(1,"NPU bank request not granted under contention");
+  if((dut.valid & expected_responses)!==expected_responses)
+   $fatal(1,"missing synchronous bank response under contention");
+ end
  task automatic wr(input integer a,input integer v);
   @(negedge clk);host_req=1;host_we=1;host_addr=a;host_wdata=v;
   do @(negedge clk);while(!host_ready);
