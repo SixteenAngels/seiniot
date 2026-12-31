@@ -117,3 +117,18 @@ jobs:
           fi
           verilator --cc --exe --build -j 2 --Wno-fatal --top-module nmcu_mmio -GBANKS=4 -GDEPTH=16 -GLANES=4 --Mdir "$RUNNER_TEMP/nmcu_cosim" -CFLAGS "-I$GITHUB_WORKSPACE/nmcu/host" -LDFLAGS "$RUNNER_TEMP/nmcu_host.o" $sources "$GITHUB_WORKSPACE/nmcu/host/tests/tb_nmcu_host_cosim.cpp"
           "$RUNNER_TEMP/nmcu_cosim/Vnmcu_mmio"
+      - name: Framed host protocol unit tests
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -Inmcu/host nmcu/host/nmcu_frame.c nmcu/host/tests/test_nmcu_frame.c -o /tmp/test_nmcu_frame
+          /tmp/test_nmcu_frame
+      - name: Framed C host through RTL accelerator
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -Inmcu/host -c nmcu/host/nmcu_host.c -o "$RUNNER_TEMP/framed_host.o"
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -Inmcu/host -c nmcu/host/nmcu_frame.c -o "$RUNNER_TEMP/framed_codec.o"
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/host/nmcu_frame_bridge.sv nmcu/rtl/host/nmcu_stream_top.sv"
+          iverilog -g2012 -s nmcu_stream_top -o /tmp/nmcu_stream $sources
+          verilator --lint-only --Wno-fatal --top-module nmcu_stream_top -GBANKS=4 -GDEPTH=16 -GLANES=4 -GTIMEOUT=32 $sources > "$RUNNER_TEMP/nmcu-frame-lint.log" 2>&1 || { cat "$RUNNER_TEMP/nmcu-frame-lint.log"; exit 1; }
+          cat "$RUNNER_TEMP/nmcu-frame-lint.log"
+          if grep -q '%Warning-UNOPTFLAT' "$RUNNER_TEMP/nmcu-frame-lint.log"; then echo 'Unexpected combinational dependency warning'; exit 1; fi
+          verilator --cc --exe --build -j 2 --Wno-fatal --top-module nmcu_stream_top -GBANKS=4 -GDEPTH=16 -GLANES=4 -GTIMEOUT=32 --Mdir "$RUNNER_TEMP/nmcu_framed_cosim" -CFLAGS "-I$GITHUB_WORKSPACE/nmcu/host" -LDFLAGS "$RUNNER_TEMP/framed_host.o $RUNNER_TEMP/framed_codec.o" $sources "$GITHUB_WORKSPACE/nmcu/host/tests/tb_nmcu_framed_cosim.cpp"
+          "$RUNNER_TEMP/nmcu_framed_cosim/Vnmcu_stream_top"

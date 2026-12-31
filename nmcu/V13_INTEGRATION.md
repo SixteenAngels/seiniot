@@ -13,3 +13,5 @@ A synchronous lab request/response register interface is provided in `nmcu/rtl/h
 Descriptor validation is staged across several clocks. Hosts must wait for completion rather than assume a fixed start-to-result latency.
 
 A later timing study of commit 1cb9370 with staged descriptor checking and the four-lane full-memory scan harness reported estimated clock limits of 27.13, 25.84 and 25.41 MHz across three placement seeds at a 24 MHz target; the two-lane scan case reported 27.71 MHz. The study still used unconstrained provisional UP5K SG48 pins, and the harness excludes the newer MMIO register block and a real host transport. It is not evidence that a complete connected board meets timing. The raw four-lane top remains too wide for the package pin count, and the raw eight-lane configuration exceeds DSP capacity.
+
+The experimental fixed-frame synchronous byte-stream protocol is documented in `nmcu/rtl/host/FRAME_PROTOCOL.md`; it is separate from the legacy main firmware framing and is not a physical SPI or security implementation. Its C adapter requires a user-supplied exchange callback.

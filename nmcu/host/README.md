@@ -16,3 +16,5 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic -I. nmcu_host.c tests/test_nmcu_host
 ```
 
 The unit tests exercise the C library using a mock register transport. The GitHub workflow also includes a Verilator co-simulation that links this C library to the actual MMIO RTL through a simulated synchronous bus, including DMA and convolution. These tests do not demonstrate MCU firmware compilation, real SPI communication or MCU-to-FPGA electrical behavior.
+
+The optional `nmcu_frame` layer implements a new versioned CRC-protected frame protocol over an application-provided exchange callback. See `nmcu/rtl/host/FRAME_PROTOCOL.md`; no SPI physical adapter is included.
