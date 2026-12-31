@@ -101,3 +101,7 @@ jobs:
           iverilog -g2012 -s tb_nmcu_mmio -o /tmp/nmcu_mmio $sources nmcu/simulation/testbenches/tb_nmcu_mmio.sv
           vvp /tmp/nmcu_mmio
           yosys -p "read_verilog -sv $sources; hierarchy -top nmcu_mmio -chparam DEPTH 16; proc; opt; memory; opt; check -assert; stat"
+      - name: Portable C host library
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -Inmcu/host nmcu/host/nmcu_host.c nmcu/host/tests/test_nmcu_host.c -o /tmp/test_nmcu_host
+          /tmp/test_nmcu_host
