@@ -1,7 +1,7 @@
 name: Experimental iCE40 fit study
 on:
   push:
-    branches: [v2-nmcu-experimental]
+    branches: [v2-nmcu-experimental, v13-banked-parallel]
     paths: ['nmcu/rtl/**', '.github/workflows/nmcu-ice40-fit.yml']
   workflow_dispatch:
 permissions:
