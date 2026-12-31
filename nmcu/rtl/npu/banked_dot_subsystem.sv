@@ -27,7 +27,7 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  assign npu_busy=(state!=IDLE);
  assign host_ready=ready[1];assign host_valid=valid[1];assign host_rdata=rdata[32+:32];
  assign dready=ready[0];assign dvalid=valid[0];assign drdata=rdata[0+:32];
- assign engine_start=state==START_ENGINE;assign engine_valid=(state==FEED) && (lane==LANES-1 || index+1==len);
+ assign engine_start=state==START_ENGINE;assign engine_valid=(state==FEED) && (lane==LANES-1 || index+1'b1==len);
  always_comb begin
  req='0;we='0;addr='0;wdata='0;
  req[0]=dreq;we[0]=dwe;addr[0+:AW]=daddr;wdata[0+:32]=dwdata;
@@ -52,9 +52,9 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  XWAIT: if(valid[2]) begin xs[lane*8+:8]<=rdata[64+:8];state<=WREQ;end
  WREQ: if(ready[2]) state<=WWAIT;
  WWAIT: if(valid[2]) begin ws[lane*8+:8]<=rdata[64+:8];state<=FEED;end
- FEED: if(lane==LANES-1 || index+1==len) begin
+ FEED: if(lane==LANES-1 || index+1'b1==len) begin
  if(engine_ready) begin
-  if(index+1==len) state<=WAIT_OUT;
+  if(index+1'b1==len) state<=WAIT_OUT;
   else begin index<=index+1'b1;lane<=0;state<=XREQ;end
  end
  end else begin index<=index+1'b1;lane<=lane+1'b1;state<=XREQ;end
