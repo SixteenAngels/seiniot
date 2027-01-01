@@ -1,9 +1,9 @@
-name: NMCU v14 timer
+name: NMCU v14 SoC
 on:
   push:
     branches: [v14-nmcu-soc]
   pull_request:
-    paths: ['nmcu/rtl/soc/**', 'nmcu/simulation/testbenches/tb_interval_timer.sv', '.github/workflows/nmcu-v14.yml']
+    paths: ['nmcu/**', '.github/workflows/nmcu-v14.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,3 +20,12 @@ jobs:
           vvp /tmp/timer
       - name: Synthesize timer
         run: yosys -p 'read_verilog -sv nmcu/rtl/soc/interval_timer.sv; synth -top interval_timer; check -assert; stat'
+      - name: Simulate integrated timer and accelerator fabric
+        run: |
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv"
+          iverilog -g2012 -s tb_nmcu_soc -o /tmp/v14_soc $rtl nmcu/simulation/testbenches/tb_nmcu_soc.sv
+          vvp /tmp/v14_soc
+      - name: Generic synthesis of integrated fabric
+        run: |
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv"
+          yosys -p "read_verilog -sv $rtl; hierarchy -top nmcu_soc -chparam DEPTH 16 -chparam LANES 4; proc; opt; memory; opt; check -assert; stat"

@@ -1,7 +1,7 @@
 name: NMCU simulation
 on:
   push:
-    branches: [v2-nmcu-experimental, v13-banked-parallel]
+    branches: [v2-nmcu-experimental, v13-banked-parallel, v14-nmcu-soc]
   pull_request:
     paths: ['nmcu/**', '.github/workflows/nmcu-simulation.yml']
   workflow_dispatch:
