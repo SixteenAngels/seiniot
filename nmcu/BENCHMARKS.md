@@ -25,17 +25,17 @@ For these particular vectors, the sequential gathering of operands makes the end
 
 ## Batched parallel-gather simulation
 
-GitHub Actions [run 52932161232](https://github.com/SixteenAngels/seiniot/actions/runs/52932161232) at commit `d60a9b2` independently checked each result and produced the following counts using the same benchmark configuration and timing boundary as the baseline:
+GitHub Actions [run 52933421342](https://github.com/SixteenAngels/seiniot/actions/runs/52933421342) at commit `59d6fe6` independently checked each result and produced the following counts using the same benchmark configuration and timing boundary as the baseline:
 
 | Lanes | Samples | Taps | Cycles | Outputs |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 32 | 3 | 813 | 30 |
-| 2 | 32 | 3 | 633 | 30 |
-| 4 | 32 | 3 | 453 | 30 |
-| 8 | 32 | 3 | 453 | 30 |
-| 1 | 32 | 16 | 1,788 | 17 |
-| 2 | 32 | 16 | 972 | 17 |
-| 4 | 32 | 16 | 564 | 17 |
-| 8 | 32 | 16 | 530 | 17 |
+| 1 | 32 | 3 | 843 | 30 |
+| 2 | 32 | 3 | 663 | 30 |
+| 4 | 32 | 3 | 483 | 30 |
+| 8 | 32 | 3 | 483 | 30 |
+| 1 | 32 | 16 | 1,805 | 17 |
+| 2 | 32 | 16 | 989 | 17 |
+| 4 | 32 | 16 | 581 | 17 |
+| 8 | 32 | 16 | 547 | 17 |
 
-Compared with the sequential-gather baseline at four lanes, these two vectors use 37.3% and 62.8% fewer cycles, respectively. The one-lane configuration instead takes 12.4% and 17.9% more cycles because the new read preparation adds staging; this is a workload-specific trade-off, not an across-the-board speedup. The eight-lane case is simulation only and exceeds the candidate FPGA's DSP budget. Counts do not include host transfer, actual clock frequency, physical latency or power.
+Compared with the sequential-gather baseline at four lanes, these two vectors use 33.2% and 61.7% fewer cycles, respectively. The one-lane configuration instead takes 16.6% and 19.1% more cycles because the new read preparation adds staging; this is a workload-specific trade-off, not an across-the-board speedup. The eight-lane case is simulation only and exceeds the candidate FPGA's DSP budget. Counts do not include host transfer, actual clock frequency, physical latency or power.
