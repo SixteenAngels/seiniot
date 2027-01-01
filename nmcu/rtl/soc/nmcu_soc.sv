@@ -17,7 +17,7 @@ module nmcu_soc #(
  input logic rsp_ready,
  output logic timer_irq,npu_irq
 );
- typedef enum logic [2:0] {IDLE,TIMER_ACCESS,RAM_ACCESS,ROM_ACCESS,NPU_REQUEST,NPU_RESPONSE,RESPONSE} state_t;
+ typedef enum logic [2:0] {IDLE,DECODE,TIMER_ACCESS,RAM_ACCESS,ROM_ACCESS,NPU_REQUEST,NPU_RESPONSE,RESPONSE} state_t;
  state_t state;
  logic saved_write;
  logic [15:0] saved_addr;
@@ -66,10 +66,14 @@ module nmcu_soc #(
     IDLE: if(req_valid && req_ready) begin
      saved_write<=req_write;saved_addr<=req_addr;
      saved_wdata<=req_wdata;saved_wstrb<=req_wstrb;
-     if(req_addr[15:4]==12'hf00) state<=TIMER_ACCESS;
-     else if(req_addr[15:13]==3'b110) state<=RAM_ACCESS;
-     else if(req_addr[15:12]==4'he) state<=ROM_ACCESS;
-     else if(req_addr<16'hc000 && (!req_write || req_wstrb==4'hf))
+     state<=DECODE;
+    end
+    // Decode registered request fields to shorten the CPU-to-fabric path.
+    DECODE: begin
+     if(saved_addr[15:4]==12'hf00) state<=TIMER_ACCESS;
+     else if(saved_addr[15:13]==3'b110) state<=RAM_ACCESS;
+     else if(saved_addr[15:12]==4'he) state<=ROM_ACCESS;
+     else if(saved_addr<16'hc000 && (!saved_write || saved_wstrb==4'hf))
       state<=NPU_REQUEST;
      else begin rsp_error<=1;rsp_rdata<=0;state<=RESPONSE;end
     end
