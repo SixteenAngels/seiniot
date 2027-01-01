@@ -86,10 +86,12 @@ module tb_rv32_minimal;
   mem[9]=arith(7,6,2,1);
   mem[10]=sw(7,0,'h104);
   mem[11]=imm(0,0,55,0,'h13);
-  mem[12]=32'h00100073;
+  mem[12]=imm(8,0,1,0,'h13);
+  mem[13]=sw(8,0,'h108);
+  mem[14]=32'h00100073;
   restart();wait_stop();
-  if(fault || mem[64]!==3 || mem[65]!==7 || write_count!=2 ||
-     dut.regs[0]!==0 || dut.regs[4]!==7 || dut.regs[6]!==10 || dut.regs[7]!==7)
+  if(fault || mem[64]!==3 || mem[65]!==7 || mem[66]!==1 || write_count!=3 ||
+     dut.regs[4]!==7 || dut.regs[6]!==10 || dut.regs[7]!==7 || dut.regs[8]!==1)
    $fatal(1,"CPU arithmetic, branching or memory error");
   @(negedge clk);rst=1;mem[0]=32'hffffffff;
   restart();wait_stop();
