@@ -20,7 +20,9 @@ module tb_nmcu_soc;
   @(negedge clk);
   req_valid=1;req_write=wr;req_addr=a;req_wdata=data;req_wstrb=strb;
   @(posedge clk);while(!req_ready) @(posedge clk);
-  @(negedge clk);req_valid=0;
+  // Once accepted, the master may immediately change all request fields.
+  @(negedge clk);req_valid=0;req_write=~wr;req_addr=16'hffff;
+  req_wdata=~data;req_wstrb=~strb;
   while(!rsp_valid) @(negedge clk);
   saved=rsp_rdata;saved_err=rsp_error;
   repeat(stalls) begin
