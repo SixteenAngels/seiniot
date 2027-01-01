@@ -37,8 +37,10 @@ jobs:
       - name: Simulate CPU boot and NPU convolution
         run: |
           rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
-          iverilog -g2012 -s tb_nmcu_mcu -o /tmp/v14_mcu $rtl nmcu/simulation/testbenches/tb_nmcu_mcu.sv
-          vvp /tmp/v14_mcu
+          for lanes in 2 4; do
+            iverilog -g2012 -s tb_nmcu_mcu -Ptb_nmcu_mcu.LANES=$lanes -o /tmp/v14_mcu $rtl nmcu/simulation/testbenches/tb_nmcu_mcu.sv
+            vvp /tmp/v14_mcu
+          done
       - name: Generic synthesis of experimental CPU system
         run: |
           rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"

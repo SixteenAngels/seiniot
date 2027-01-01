@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
-      - name: Synthesize and route CPU and accelerator candidate
+      - name: Synthesize and route CPU and accelerator candidates
         shell: bash
         run: |
           mkdir -p reports
@@ -21,25 +21,38 @@ jobs:
           echo "Exploratory CPU + NPU: UP5K SG48, 24 MHz, test ROM, no reviewed pinout or physical transport." | tee reports/summary.txt
           yosys -V | tee -a reports/summary.txt
           nextpnr-ice40 --version | tee -a reports/summary.txt
-          set +e
-          timeout 240 yosys -p "read_verilog -sv $rtl; synth_ice40 -top v14_mcu_fit_top -dsp -json reports/v14-mcu.json; stat; check -assert" > reports/v14-yosys.log 2>&1
-          synth_status=$?
-          set -e
-          echo "Yosys exit: $synth_status (124 means timeout)" | tee -a reports/summary.txt
-          if [ "$synth_status" -ne 0 ]; then
-            tail -n 100 reports/v14-yosys.log
-            cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          overall=0
+          for lanes in 4 2; do
+            set +e
+            timeout 240 yosys -p "read_verilog -sv $rtl; hierarchy -top v14_mcu_fit_top -chparam LANES $lanes; synth_ice40 -top v14_mcu_fit_top -dsp -json reports/v14-${lanes}.json; stat; check -assert" > "reports/v14-${lanes}-yosys.log" 2>&1
+            synth_status=$?
+            set -e
+            echo "${lanes}-lane Yosys exit: $synth_status (124 means timeout)" | tee -a reports/summary.txt
+            if [ "$synth_status" -ne 0 ]; then
+              tail -n 50 "reports/v14-${lanes}-yosys.log"
+              overall=1
+              continue
+            fi
+            if [ "$lanes" -eq 4 ]; then seeds="1 2 3"; else seeds="1"; fi
+            for seed in $seeds; do
+              set +e
+              timeout 180 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed "$seed" --timing-allow-fail --pcf-allow-unconstrained --json "reports/v14-${lanes}.json" --asc "reports/v14-${lanes}-seed${seed}.asc" > "reports/v14-${lanes}-seed${seed}.log" 2>&1
+              route_status=$?
+              set -e
+              clock_line=$(grep -F "Max frequency for clock    'clk" "reports/v14-${lanes}-seed${seed}.log" | tail -n 1 || true)
+              echo "${lanes}-lane seed $seed route exit: $route_status" | tee -a reports/summary.txt
+              echo "$clock_line" | tee -a reports/summary.txt
+              if [ "$route_status" -ne 0 ] || [ -z "$clock_line" ] || echo "$clock_line" | grep -q 'FAIL'; then
+                overall=1
+                tail -n 20 "reports/v14-${lanes}-seed${seed}.log"
+              fi
+            done
+          done
+          cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          if [ "$overall" -ne 0 ]; then
+            echo "::error::A CPU-plus-accelerator candidate failed synthesis, placement or the 24 MHz clock check."
             exit 1
           fi
-          set +e
-          timeout 180 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed 1 --pcf-allow-unconstrained --json reports/v14-mcu.json --asc reports/v14-mcu.asc > reports/v14-nextpnr.log 2>&1
-          route_status=$?
-          set -e
-          echo "nextpnr exit: $route_status (no reviewed pins; no hardware claim)" | tee -a reports/summary.txt
-          grep -F 'Max frequency for clock' reports/v14-nextpnr.log | tail -n 2 | tee -a reports/summary.txt || true
-          tail -n 100 reports/v14-nextpnr.log
-          cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
-          if [ "$route_status" -ne 0 ]; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

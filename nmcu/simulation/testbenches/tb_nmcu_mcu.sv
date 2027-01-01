@@ -1,4 +1,4 @@
-module tb_nmcu_mcu;
+module tb_nmcu_mcu #(parameter LANES=4);
  logic clk=0,rst=1,halted,fault,timer_irq,npu_irq;
  logic [31:0] pc_debug;
  logic [2:0] seen=0;
@@ -6,7 +6,7 @@ module tb_nmcu_mcu;
  integer writes=0;
  always #5 clk=~clk;
  nmcu_mcu #(
-  .BANKS(4),.DEPTH(16),.LANES(4),.SYS_RAM_WORDS(16),.BOOT_ROM_WORDS(64),
+  .BANKS(4),.DEPTH(16),.LANES(LANES),.SYS_RAM_WORDS(16),.BOOT_ROM_WORDS(64),
   .BOOT_ROM_FILE("nmcu/simulation/testbenches/data/v14_cpu_boot.hex")
  ) dut(.*);
  always @(posedge clk) begin
@@ -50,7 +50,7 @@ module tb_nmcu_mcu;
   // Reset aborts/restarts the CPU and clears device status; RAM is overwritten.
   @(negedge clk);rst=1;repeat(3) @(negedge clk);rst=0;
   execute_program();
-  $display("PASS v14 CPU boot, DMA, NPU convolution, system RAM and reset");$finish;
+  $display("PASS v14 CPU boot, DMA, %0d-lane convolution, system RAM and reset",LANES);$finish;
  end
  initial begin #2000000;$fatal(1,"CPU system timeout");end
 endmodule
