@@ -13,12 +13,14 @@ initial begin
  if(!in_ready) $fatal(1,"not ready");
  @(negedge clk);
  @(negedge clk); in_valid=0;
- if(!out_valid || result!==8'd60) $fatal(1,"tail mismatch");
+ while(!out_valid) @(negedge clk);
+ if(result!==8'd60) $fatal(1,"tail mismatch");
  repeat(3) begin @(negedge clk); if(!out_valid || result!==8'd60) $fatal(1,"backpressure"); end
  out_ready=1; @(negedge clk); out_ready=0;
  if(out_valid) $fatal(1,"output not consumed");
  length=0; start=1; @(negedge clk); start=0;
- if(!out_valid || result!==0) $fatal(1,"zero length");
+ while(!out_valid) @(negedge clk);
+ if(result!==0) $fatal(1,"zero length");
  $display("PASS dot engine"); $finish;
 end
 initial begin #1000; $fatal(1,"timeout"); end

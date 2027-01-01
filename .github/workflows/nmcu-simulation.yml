@@ -1,7 +1,7 @@
 name: NMCU simulation
 on:
   push:
-    branches: [v2-nmcu-experimental]
+    branches: [v2-nmcu-experimental, v13-banked-parallel]
   pull_request:
     paths: ['nmcu/**', '.github/workflows/nmcu-simulation.yml']
   workflow_dispatch:
@@ -10,21 +10,153 @@ permissions:
 jobs:
   rtl:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: sudo apt-get update && sudo apt-get install -y iverilog yosys
       - name: Scratchpad regression
         run: |
           iverilog -g2012 -s tb_banked_scratchpad -o /tmp/scratchpad nmcu/rtl/memory/banked_scratchpad.sv nmcu/simulation/testbenches/tb_banked_scratchpad.sv
           vvp /tmp/scratchpad
       - name: NPU regressions
         run: |
+          set -eu
           for tb in tb_parallel_mac tb_dot_engine; do
-            iverilog -g2012 -s "$tb" -o /tmp/npu nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv "nmcu/simulation/testbenches/$tb.sv"
+            iverilog -g2012 -s "$tb" -o /tmp/npu nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv "nmcu/simulation/testbenches/$tb.sv"
             vvp /tmp/npu
           done
+      - name: DMA and convolution integration
+        run: |
+          iverilog -g2012 -s tb_conv1d_top -o /tmp/conv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/npu/conv1d_top.sv nmcu/simulation/testbenches/tb_conv1d_top.sv
+          vvp /tmp/conv
       - name: Generic synthesis
         run: |
-          sudo apt-get install -y yosys
-          yosys -p 'read_verilog -sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv; synth -top dot_engine; stat; check -assert'
+          yosys -p 'read_verilog -sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv; synth -top dot_engine; stat; check -assert'
+          yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/npu/conv1d_top.sv; hierarchy -top conv1d_top; proc; opt; memory; opt; check -assert; stat'
+      - name: Banked DMA integration
+        run: |
+          iverilog -g2012 -s tb_banked_dma_bridge -o /tmp/bridge nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/memory/banked_dma_bridge.sv nmcu/simulation/testbenches/tb_banked_dma_bridge.sv
+          vvp /tmp/bridge
+      - name: Banked NPU integration
+        run: |
+          iverilog -g2012 -s tb_banked_dot_subsystem -o /tmp/banked_npu nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_dot_subsystem.sv
+          vvp /tmp/banked_npu
+      - name: Randomized banked NPU reference checks
+        run: |
+          iverilog -g2012 -s tb_banked_random -o /tmp/banked_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random.sv
+          vvp /tmp/banked_random
+      - name: End-to-end banked parallel convolution
+        run: |
+          iverilog -g2012 -s tb_banked_conv1d -o /tmp/banked_conv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv1d.sv
+          vvp /tmp/banked_conv
+      - name: Randomized integrated convolution
+        run: |
+          iverilog -g2012 -s tb_banked_conv_random -o /tmp/conv_random nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_random.sv
+          vvp /tmp/conv_random
+      - name: Integrated accelerator synthesis (reduced memory)
+        run: |
+          yosys -p 'read_verilog -sv nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv; hierarchy -top banked_conv1d -chparam DEPTH 16; proc; opt; memory; opt; check -assert; stat'
+      - name: Integrated accelerator fault and reset tests
+        run: |
+          iverilog -g2012 -s tb_banked_conv_faults -o /tmp/conv_faults nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_faults.sv
+          vvp /tmp/conv_faults
+      - name: Independent requantization arithmetic
+        run: |
+          iverilog -g2012 -s tb_requantize_reference -o /tmp/quant nmcu/rtl/npu/requantize.sv nmcu/simulation/testbenches/tb_requantize_reference.sv
+          vvp /tmp/quant
+      - name: Four-lane banked NPU arithmetic
+        run: |
+          iverilog -g2012 -s tb_banked_random4 -o /tmp/banked_random4 nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_random4.sv
+          vvp /tmp/banked_random4
+      - name: Fit harness scan interface
+        run: |
+          iverilog -g2012 -s tb_scan_fit_wrapper -o /tmp/scan nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/synthesis/scan_fit_wrapper.sv nmcu/simulation/testbenches/tb_scan_fit_wrapper.sv
+          vvp /tmp/scan
+      - name: Pipelined banked NPU quantization
+        run: |
+          iverilog -g2012 -s tb_banked_quant_pipeline -o /tmp/quant_pipeline nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_quant_pipeline.sv
+          vvp /tmp/quant_pipeline
+      - name: Convolution with signed scaling and activation
+        run: |
+          iverilog -g2012 -s tb_banked_conv_quant -o /tmp/conv_quant nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_quant.sv
+          vvp /tmp/conv_quant
+      - name: One, two and three lane regression
+        run: |
+          set -eu
+          for lanes in 1 2 3; do
+            iverilog -g2012 -s tb_banked_lanes -Ptb_banked_lanes.LANES=$lanes -o /tmp/banked_lanes nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_lanes.sv
+            vvp /tmp/banked_lanes
+          done
+      - name: Batched reads with three and five banks
+        run: |
+          set -eu
+          for spec in "3 2" "3 4" "3 8" "5 3" "5 4" "5 8"; do
+            set -- $spec
+            iverilog -g2012 -s tb_banked_varbanks -Ptb_banked_varbanks.BANKS=$1 -Ptb_banked_varbanks.LANES=$2 -o /tmp/banked_varbanks nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_varbanks.sv
+            vvp /tmp/banked_varbanks
+          done
+      - name: Bank ownership under host and DMA contention
+        run: |
+          iverilog -g2012 -s tb_banked_ownership -o /tmp/banked_ownership nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_ownership.sv
+          vvp /tmp/banked_ownership
+      - name: Pipelined MAC traffic and bubbles
+        run: |
+          iverilog -g2012 -s tb_mac_pipeline -o /tmp/mac_pipe nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/simulation/testbenches/tb_mac_pipeline.sv
+          vvp /tmp/mac_pipe
+      - name: Full-memory long-kernel convolution
+        run: |
+          iverilog -g2012 -s tb_banked_conv_fullmem -o /tmp/fullmem nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/simulation/testbenches/tb_banked_conv_fullmem.sv
+          vvp /tmp/fullmem
+      - name: Portable host register interface
+        run: |
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv"
+          iverilog -g2012 -s tb_nmcu_mmio -o /tmp/nmcu_mmio $sources nmcu/simulation/testbenches/tb_nmcu_mmio.sv
+          vvp /tmp/nmcu_mmio
+          yosys -p "read_verilog -sv $sources; hierarchy -top nmcu_mmio -chparam DEPTH 16; proc; opt; memory; opt; check -assert; stat"
+      - name: Portable C host library
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -Inmcu/host nmcu/host/nmcu_host.c nmcu/host/tests/test_nmcu_host.c -o /tmp/test_nmcu_host
+          /tmp/test_nmcu_host
+      - name: C host driving RTL through simulated register bus
+        run: |
+          sudo apt-get install -y verilator
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -Inmcu/host -c nmcu/host/nmcu_host.c -o "$RUNNER_TEMP/nmcu_host.o"
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv"
+          verilator --lint-only --Wno-fatal --top-module nmcu_mmio -GBANKS=4 -GDEPTH=16 -GLANES=4 $sources > "$RUNNER_TEMP/nmcu-lint.log" 2>&1 || { cat "$RUNNER_TEMP/nmcu-lint.log"; exit 1; }
+          cat "$RUNNER_TEMP/nmcu-lint.log"
+          if grep -q '%Warning-UNOPTFLAT' "$RUNNER_TEMP/nmcu-lint.log"; then
+            echo 'Unexpected combinational dependency warning'; exit 1
+          fi
+          verilator --cc --exe --build -j 2 --Wno-fatal --top-module nmcu_mmio -GBANKS=4 -GDEPTH=16 -GLANES=4 --Mdir "$RUNNER_TEMP/nmcu_cosim" -CFLAGS "-I$GITHUB_WORKSPACE/nmcu/host" -LDFLAGS "$RUNNER_TEMP/nmcu_host.o" $sources "$GITHUB_WORKSPACE/nmcu/host/tests/tb_nmcu_host_cosim.cpp"
+          "$RUNNER_TEMP/nmcu_cosim/Vnmcu_mmio"
+      - name: Framed host protocol unit tests
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -Inmcu/host nmcu/host/nmcu_frame.c nmcu/host/tests/test_nmcu_frame.c -o /tmp/test_nmcu_frame
+          /tmp/test_nmcu_frame
+      - name: Framed C host through RTL accelerator
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -Inmcu/host -c nmcu/host/nmcu_host.c -o "$RUNNER_TEMP/framed_host.o"
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -Inmcu/host -c nmcu/host/nmcu_frame.c -o "$RUNNER_TEMP/framed_codec.o"
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/host/nmcu_frame_bridge.sv nmcu/rtl/host/nmcu_stream_top.sv"
+          iverilog -g2012 -s nmcu_stream_top -o /tmp/nmcu_stream $sources
+          verilator --lint-only --Wno-fatal --top-module nmcu_stream_top -GBANKS=4 -GDEPTH=16 -GLANES=4 -GTIMEOUT=32 $sources > "$RUNNER_TEMP/nmcu-frame-lint.log" 2>&1 || { cat "$RUNNER_TEMP/nmcu-frame-lint.log"; exit 1; }
+          cat "$RUNNER_TEMP/nmcu-frame-lint.log"
+          if grep -q '%Warning-UNOPTFLAT' "$RUNNER_TEMP/nmcu-frame-lint.log"; then echo 'Unexpected combinational dependency warning'; exit 1; fi
+          verilator --cc --exe --build -j 2 --Wno-fatal --top-module nmcu_stream_top -GBANKS=4 -GDEPTH=16 -GLANES=4 -GTIMEOUT=32 --Mdir "$RUNNER_TEMP/nmcu_framed_cosim" -CFLAGS "-I$GITHUB_WORKSPACE/nmcu/host" -LDFLAGS "$RUNNER_TEMP/framed_host.o $RUNNER_TEMP/framed_codec.o" $sources "$GITHUB_WORKSPACE/nmcu/host/tests/tb_nmcu_framed_cosim.cpp"
+          "$RUNNER_TEMP/nmcu_framed_cosim/Vnmcu_stream_top"
+      - name: Reproducible RTL cycle benchmarks
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nmcu-cycles"
+          echo 'lanes,samples,taps,cycles,outputs' > "$RUNNER_TEMP/nmcu-cycles/latency.csv"
+          sources="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv"
+          for lanes in 1 2 4 8; do
+            iverilog -g2012 -s tb_conv_cycles -Ptb_conv_cycles.LANES=$lanes -o /tmp/conv_cycles $sources nmcu/simulation/testbenches/tb_conv_cycles.sv
+            vvp /tmp/conv_cycles | tee "$RUNNER_TEMP/bench-$lanes.log"
+            grep '^BENCH,' "$RUNNER_TEMP/bench-$lanes.log" | sed 's/^BENCH,//' >> "$RUNNER_TEMP/nmcu-cycles/latency.csv"
+          done
+          [ "$(wc -l < "$RUNNER_TEMP/nmcu-cycles/latency.csv")" -eq 9 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v13-rtl-cycles
+          path: ${{ runner.temp }}/nmcu-cycles/latency.csv
