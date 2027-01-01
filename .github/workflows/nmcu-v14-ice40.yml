@@ -1,0 +1,47 @@
+name: Experimental v14 iCE40 fit study
+on:
+  push:
+    branches: [v14-nmcu-soc]
+    paths: ['nmcu/rtl/**', 'nmcu/synthesis/v14_mcu_fit_top.sv', 'nmcu/simulation/testbenches/data/v14_cpu_boot.hex', '.github/workflows/nmcu-v14-ice40.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
+      - name: Synthesize and route CPU and accelerator candidate
+        shell: bash
+        run: |
+          mkdir -p reports
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv nmcu/synthesis/v14_mcu_fit_top.sv"
+          echo "Exploratory CPU + NPU: UP5K SG48, 24 MHz, test ROM, no reviewed pinout or physical transport." | tee reports/summary.txt
+          yosys -V | tee -a reports/summary.txt
+          nextpnr-ice40 --version | tee -a reports/summary.txt
+          set +e
+          timeout 240 yosys -p "read_verilog -sv $rtl; synth_ice40 -top v14_mcu_fit_top -dsp -json reports/v14-mcu.json; stat; check -assert" > reports/v14-yosys.log 2>&1
+          synth_status=$?
+          set -e
+          echo "Yosys exit: $synth_status (124 means timeout)" | tee -a reports/summary.txt
+          if [ "$synth_status" -ne 0 ]; then
+            tail -n 100 reports/v14-yosys.log
+            cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          set +e
+          timeout 180 nextpnr-ice40 --up5k --package sg48 --freq 24 --seed 1 --pcf-allow-unconstrained --json reports/v14-mcu.json --asc reports/v14-mcu.asc > reports/v14-nextpnr.log 2>&1
+          route_status=$?
+          set -e
+          echo "nextpnr exit: $route_status (no reviewed pins; no hardware claim)" | tee -a reports/summary.txt
+          grep -F 'Max frequency for clock' reports/v14-nextpnr.log | tail -n 2 | tee -a reports/summary.txt || true
+          tail -n 100 reports/v14-nextpnr.log
+          cat reports/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          if [ "$route_status" -ne 0 ]; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v14-ice40-fit-study
+          path: reports/
