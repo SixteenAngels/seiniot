@@ -29,3 +29,17 @@ jobs:
         run: |
           rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv"
           yosys -p "read_verilog -sv $rtl; hierarchy -top nmcu_soc -chparam DEPTH 16 -chparam LANES 4; proc; opt; memory; opt; check -assert; stat"
+      - name: Check the test boot image and CPU instruction behavior
+        run: |
+          python3 nmcu/simulation/testbenches/data/make_v14_cpu_boot.py --check
+          iverilog -g2012 -s tb_rv32_minimal -o /tmp/v14_cpu nmcu/rtl/soc/rv32_minimal.sv nmcu/simulation/testbenches/tb_rv32_minimal.sv
+          vvp /tmp/v14_cpu
+      - name: Simulate CPU boot and NPU convolution
+        run: |
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
+          iverilog -g2012 -s tb_nmcu_mcu -o /tmp/v14_mcu $rtl nmcu/simulation/testbenches/tb_nmcu_mcu.sv
+          vvp /tmp/v14_mcu
+      - name: Generic synthesis of experimental CPU system
+        run: |
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
+          yosys -p "read_verilog -sv $rtl; hierarchy -top nmcu_mcu -chparam DEPTH 16 -chparam SYS_RAM_WORDS 16 -chparam LANES 4; proc; opt; memory; opt; check -assert; stat"
