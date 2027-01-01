@@ -1,8 +1,10 @@
 // Experimental single-master synchronous register fabric for the NMCU.
-// NPU: 0x0000..0xEFFF; interval timer: 0xF000..0xF00F.
-// The NPU scratchpad must fit below 0xF000 (BANKS*DEPTH <= 14336).
+// NPU: 0x0000..0xBFFF; system RAM: 0xC000..0xDFFF;
+// boot ROM: 0xE000..0xEFFF; timer: 0xF000..0xF00F.
+// The NPU scratchpad must fit below 0xC000 (BANKS*DEPTH <= 11264).
 module nmcu_soc #(
- parameter BANKS=4, DEPTH=256, AW=$clog2(BANKS*DEPTH), LANES=4
+ parameter BANKS=4, DEPTH=256, AW=$clog2(BANKS*DEPTH), LANES=4,
+ parameter SYS_RAM_WORDS=64, BOOT_ROM_WORDS=64, BOOT_ROM_FILE=""
 )(
  input logic clk,rst,
  input logic req_valid,req_write,
@@ -15,7 +17,7 @@ module nmcu_soc #(
  input logic rsp_ready,
  output logic timer_irq,npu_irq
 );
- typedef enum logic [2:0] {IDLE,TIMER_ACCESS,NPU_REQUEST,NPU_RESPONSE,RESPONSE} state_t;
+ typedef enum logic [2:0] {IDLE,TIMER_ACCESS,RAM_ACCESS,ROM_ACCESS,NPU_REQUEST,NPU_RESPONSE,RESPONSE} state_t;
  state_t state;
  logic saved_write;
  logic [15:0] saved_addr;
@@ -25,6 +27,17 @@ module nmcu_soc #(
  logic [31:0] timer_rdata;
  logic npu_req_valid,npu_req_ready,npu_rsp_valid,npu_rsp_ready,npu_rsp_error;
  logic [31:0] npu_rsp_rdata;
+ logic [31:0] system_ram [0:SYS_RAM_WORDS-1];
+ logic [31:0] boot_rom [0:BOOT_ROM_WORDS-1];
+ wire [10:0] ram_index=saved_addr[12:2];
+ wire [9:0] rom_index=saved_addr[11:2];
+
+ // The default image is all zero. A hex file may initialize a test image.
+ // RAM contents are intentionally not reset.
+ initial begin
+  for(integer k=0;k<BOOT_ROM_WORDS;k=k+1) boot_rom[k]=0;
+  if(BOOT_ROM_FILE!="") $readmemh(BOOT_ROM_FILE,boot_rom);
+ end
 
  assign req_ready=!rst && state==IDLE;
  assign rsp_valid=!rst && state==RESPONSE;
@@ -54,12 +67,32 @@ module nmcu_soc #(
      saved_write<=req_write;saved_addr<=req_addr;
      saved_wdata<=req_wdata;saved_wstrb<=req_wstrb;
      if(req_addr[15:4]==12'hf00) state<=TIMER_ACCESS;
-     else if(req_addr<16'hf000 && (!req_write || req_wstrb==4'hf))
+     else if(req_addr[15:13]==3'b110) state<=RAM_ACCESS;
+     else if(req_addr[15:12]==4'he) state<=ROM_ACCESS;
+     else if(req_addr<16'hc000 && (!req_write || req_wstrb==4'hf))
       state<=NPU_REQUEST;
      else begin rsp_error<=1;rsp_rdata<=0;state<=RESPONSE;end
     end
     TIMER_ACCESS: if(timer_ready) begin
      rsp_error<=timer_error;rsp_rdata<=timer_rdata;state<=RESPONSE;
+    end
+    RAM_ACCESS: begin
+     rsp_rdata<=0;
+     if(saved_addr[1:0]!=0 || ram_index>=SYS_RAM_WORDS) rsp_error<=1;
+     else begin
+      rsp_error<=0;
+      if(saved_write) begin
+       for(integer k=0;k<4;k=k+1)
+        if(saved_wstrb[k]) system_ram[ram_index][8*k+:8]<=saved_wdata[8*k+:8];
+      end else rsp_rdata<=system_ram[ram_index];
+     end
+     state<=RESPONSE;
+    end
+    ROM_ACCESS: begin
+     if(saved_write || saved_addr[1:0]!=0 || rom_index>=BOOT_ROM_WORDS) begin
+      rsp_error<=1;rsp_rdata<=0;
+     end else begin rsp_error<=0;rsp_rdata<=boot_rom[rom_index];end
+     state<=RESPONSE;
     end
     NPU_REQUEST: if(npu_req_ready) state<=NPU_RESPONSE;
     NPU_RESPONSE: if(npu_rsp_valid) begin

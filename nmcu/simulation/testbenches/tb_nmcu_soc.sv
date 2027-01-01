@@ -8,7 +8,10 @@ module tb_nmcu_soc;
  logic err,saved_err;
  integer polls;
  always #5 clk=~clk;
- nmcu_soc #(.BANKS(4),.DEPTH(16),.LANES(4)) dut(.*);
+ nmcu_soc #(
+  .BANKS(4),.DEPTH(16),.LANES(4),.SYS_RAM_WORDS(16),.BOOT_ROM_WORDS(16),
+  .BOOT_ROM_FILE("nmcu/simulation/testbenches/data/v14_boot_test.hex")
+ ) dut(.*);
 
  task automatic transaction(
   input logic wr,input [15:0] a,input [31:0] data,input [3:0] strb,
@@ -60,6 +63,18 @@ module tb_nmcu_soc;
   rejected(0,16'hf00c,0,0);
   rejected(0,16'hf001,0,0);
   rejected(0,16'h000c,0,0);
+  read_ok(16'he000,32'h12345678);read_ok(16'he004,32'h89abcdef);
+  read_ok(16'he03c,32'hcafebabe);
+  rejected(0,16'he040,0,0);rejected(0,16'he001,0,0);
+  rejected(1,16'he000,32'hffffffff,4'hf);
+  read_ok(16'he000,32'h12345678);
+  write_ok(16'hc000,32'h11223344);
+  transaction(1,16'hc000,32'haabbccdd,4'b0101,0,value,err);
+  if(err) $fatal(1,"RAM byte write failed");
+  read_ok(16'hc000,32'h11bb33dd);
+  rejected(1,16'hc001,32'hffffffff,4'hf);
+  rejected(0,16'hc040,0,0);
+  read_ok(16'hc000,32'h11bb33dd);
 
   // Timer supports byte writes; a partial write must leave upper bytes alone.
   transaction(1,16'hf008,32'haa000006,4'b0001,0,value,err);
@@ -99,7 +114,9 @@ module tb_nmcu_soc;
   if(rsp_valid || timer_irq || npu_irq) $fatal(1,"fabric reset did not clear state");
   read_ok(16'h0000,32'h5345494e);
   read_ok(16'h1000,1);
-  $display("PASS v14 timer/NPU bus, interrupts, DMA, convolution, faults and reset");$finish;
+  read_ok(16'hc000,32'h11bb33dd);
+  read_ok(16'he000,32'h12345678);
+  $display("PASS v14 memory, timer/NPU bus, interrupts, DMA, convolution, faults and reset");$finish;
  end
  initial begin #1000000;$fatal(1,"timeout");end
 endmodule
