@@ -31,8 +31,20 @@ def image():
     for value, address in [(1, 0), (-2, 4), (3, 8), (4, 12), (2, 32), (-1, 36)]:
         emit(i_type(2, 0, value, 0))
         emit(store(2, 1, address))
-    # Configure input=0, weight=8, output=32, samples=4, taps=2, multiplier=1.
-    emit(store(0, 0, 0x10))
+    # Copy the input from scratchpad word 0 to word 16 using the NPU DMA.
+    emit(store(0, 0, 0x2c))
+    for value, address in [(16, 0x30), (4, 0x34), (2, 0x08)]:
+        emit(i_type(2, 0, value, 0))
+        emit(store(2, 0, address))
+    dma_poll = len(words)
+    emit(i_type(3, 0, 0x04, 2, 0x03))
+    emit(i_type(3, 3, 16, 7))
+    emit(branch(3, 0, (dma_poll - len(words)) * 4))
+    emit(i_type(2, 0, 8, 0))
+    emit(store(2, 0, 0x08))  # clear DMA completion
+    # Configure input=16, weight=8, output=32, samples=4, taps=2, multiplier=1.
+    emit(i_type(2, 0, 16, 0))
+    emit(store(2, 0, 0x10))
     for value, address in [(8, 0x14), (32, 0x18), (4, 0x1c), (2, 0x20), (1, 0x24)]:
         emit(i_type(2, 0, value, 0))
         emit(store(2, 0, address))

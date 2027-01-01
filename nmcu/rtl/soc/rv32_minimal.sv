@@ -13,10 +13,10 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  output logic halted,fault,
  output logic [31:0] pc_debug
 );
- typedef enum logic [2:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,MEM_REQ,MEM_RSP,STOPPED} state_t;
+ typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
  state_t state;
  logic [31:0] pc,instruction,regs [0:31];
- logic [15:0] mem_addr;
+ logic [31:0] addr_q;
  logic [31:0] mem_data;
  logic mem_write;
  logic [4:0] load_rd;
@@ -65,14 +65,14 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
   if(state==FETCH_REQ && pc[31:16]==0 && pc[1:0]==0) begin
    req_valid=1;req_addr=pc[15:0];
   end else if(state==MEM_REQ) begin
-   req_valid=1;req_write=mem_write;req_addr=mem_addr;req_wdata=mem_data;
+   req_valid=1;req_write=mem_write;req_addr=addr_q[15:0];req_wdata=mem_data;
    req_wstrb=mem_write?4'hf:4'h0;
   end
  end
  always_ff @(posedge clk) begin
   if(rst) begin
    state<=FETCH_REQ;pc<=RESET_PC;instruction<=0;fault<=0;
-   mem_addr<=0;mem_data<=0;mem_write<=0;load_rd<=0;
+   addr_q<=0;mem_data<=0;mem_write<=0;load_rd<=0;
   end else case(state)
    FETCH_REQ: begin
     if(pc[31:16]!=0 || pc[1:0]!=0) begin fault<=1;state<=STOPPED;end
@@ -102,17 +102,17 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
      end
     end
     7'b0000011: begin // LW
-     if(instruction[14:12]!=3'b010 || load_addr[31:16]!=0 || load_addr[1:0]!=0) begin
+     if(instruction[14:12]!=3'b010) begin
       fault<=1;state<=STOPPED;
      end else begin
-      mem_addr<=load_addr[15:0];mem_data<=0;mem_write<=0;load_rd<=rd;state<=MEM_REQ;
+      addr_q<=load_addr;mem_data<=0;mem_write<=0;load_rd<=rd;state<=MEM_VALIDATE;
      end
     end
     7'b0100011: begin // SW
-     if(instruction[14:12]!=3'b010 || store_addr[31:16]!=0 || store_addr[1:0]!=0) begin
+     if(instruction[14:12]!=3'b010) begin
       fault<=1;state<=STOPPED;
      end else begin
-      mem_addr<=store_addr[15:0];mem_data<=b;mem_write<=1;load_rd<=0;state<=MEM_REQ;
+      addr_q<=store_addr;mem_data<=b;mem_write<=1;load_rd<=0;state<=MEM_VALIDATE;
      end
     end
     7'b1100011: begin // BEQ and BNE
@@ -129,6 +129,8 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     end
     default: begin fault<=1;state<=STOPPED;end
    endcase
+   MEM_VALIDATE: if(addr_q[31:16]!=0 || addr_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
+    else state<=MEM_REQ;
    MEM_REQ: if(req_ready) state<=MEM_RSP;
    MEM_RSP: if(rsp_valid) begin
     if(rsp_error) begin fault<=1;state<=STOPPED;end
