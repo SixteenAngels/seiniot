@@ -37,11 +37,19 @@ jobs:
       - name: Simulate CPU boot and NPU convolution
         run: |
           rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v14-cpu-cycles"
+          echo 'lanes,run,cycles' > "$RUNNER_TEMP/v14-cpu-cycles/latency.csv"
           for lanes in 2 4; do
             iverilog -g2012 -s tb_nmcu_mcu -Ptb_nmcu_mcu.LANES=$lanes -o /tmp/v14_mcu $rtl nmcu/simulation/testbenches/tb_nmcu_mcu.sv
-            vvp /tmp/v14_mcu
+            vvp /tmp/v14_mcu | tee "$RUNNER_TEMP/v14-cpu-cycles/lanes-$lanes.log"
+            grep '^BENCH_CPU,' "$RUNNER_TEMP/v14-cpu-cycles/lanes-$lanes.log" | awk -F, 'BEGIN {OFS=","} {print $2,NR,$3}' >> "$RUNNER_TEMP/v14-cpu-cycles/latency.csv"
           done
       - name: Generic synthesis of experimental CPU system
         run: |
           rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
           yosys -p "read_verilog -sv $rtl; hierarchy -top nmcu_mcu -chparam DEPTH 16 -chparam SYS_RAM_WORDS 16 -chparam LANES 4; proc; opt; memory; opt; check -assert; stat"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v14-cpu-boot-cycles
+          path: ${{ runner.temp }}/v14-cpu-cycles/

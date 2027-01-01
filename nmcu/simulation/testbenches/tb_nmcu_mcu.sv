@@ -42,6 +42,7 @@ module tb_nmcu_mcu #(parameter LANES=4);
    if(dut.fabric.system_ram[0]!==4 || dut.fabric.system_ram[1]!==32'hfffffff9 ||
       dut.fabric.system_ram[2]!==2) $fatal(1,"CPU system RAM contents");
    if(timer_irq) $fatal(1,"unexpected timer interrupt");
+   $display("BENCH_CPU,%0d,%0d",LANES,cycles);
   end
  endtask
  initial begin
