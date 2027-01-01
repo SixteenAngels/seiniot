@@ -13,10 +13,12 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  output logic halted,fault,
  output logic [31:0] pc_debug
 );
- typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
+ typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,BRANCH_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
  state_t state;
  logic [31:0] pc,instruction,regs [0:31];
  logic [31:0] addr_q;
+ logic [31:0] branch_target_q;
+ logic branch_taken_q;
  logic [31:0] mem_data;
  logic mem_write;
  logic [4:0] load_rd;
@@ -72,7 +74,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  always_ff @(posedge clk) begin
   if(rst) begin
    state<=FETCH_REQ;pc<=RESET_PC;instruction<=0;fault<=0;
-   addr_q<=0;mem_data<=0;mem_write<=0;load_rd<=0;
+   addr_q<=0;branch_target_q<=0;branch_taken_q<=0;mem_data<=0;mem_write<=0;load_rd<=0;
   end else case(state)
    FETCH_REQ: begin
     if(pc[31:16]!=0 || pc[1:0]!=0) begin fault<=1;state<=STOPPED;end
@@ -118,10 +120,11 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     7'b1100011: begin // BEQ and BNE
      if(instruction[14:12]!=3'b000 && instruction[14:12]!=3'b001) begin
       fault<=1;state<=STOPPED;
-     end else if((instruction[12] ? a!=b : a==b)) begin
-      if(branch_target[31:16]!=0 || branch_target[1:0]!=0) begin fault<=1;state<=STOPPED;end
-      else begin pc<=branch_target;state<=FETCH_REQ;end
-     end else begin pc<=pc+4;state<=FETCH_REQ;end
+     end else begin
+      branch_target_q<=branch_target;
+      branch_taken_q<=instruction[12] ? a!=b : a==b;
+      state<=BRANCH_CHECK;
+     end
     end
     7'b1110011: begin
      if(instruction!=32'h00100073) fault<=1; // Only EBREAK is implemented.
@@ -129,6 +132,10 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     end
     default: begin fault<=1;state<=STOPPED;end
    endcase
+   BRANCH_CHECK: if(branch_taken_q) begin
+    if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
+    else begin pc<=branch_target_q;state<=FETCH_REQ;end
+   end else begin pc<=pc+4;state<=FETCH_REQ;end
    MEM_VALIDATE: if(addr_q[31:16]!=0 || addr_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
     else state<=MEM_REQ;
    MEM_REQ: if(req_ready) state<=MEM_RSP;
