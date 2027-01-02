@@ -1,7 +1,7 @@
 name: NMCU v14 SoC
 on:
   push:
-    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access]
+    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence]
   pull_request:
     paths: ['nmcu/**', '.github/workflows/nmcu-v14.yml']
   workflow_dispatch:

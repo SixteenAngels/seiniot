@@ -186,6 +186,10 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
       state<=BRANCH_CHECK;
      end
     end
+    7'b0001111: begin // FENCE: this master has no outstanding or buffered access here.
+     if(instruction[14:12]!=3'b000) begin fault<=1;state<=STOPPED;end
+     else begin pc<=pc+4;state<=FETCH_REQ;end
+    end
     7'b1110011: begin
      if(instruction!=32'h00100073) fault<=1; // Only EBREAK is implemented.
      state<=STOPPED;

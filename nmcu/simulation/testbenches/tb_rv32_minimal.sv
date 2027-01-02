@@ -261,6 +261,15 @@ module tb_rv32_minimal;
   restart();wait_stop();
   if(!fault || pc_debug!==8 || dut.regs[7]!==42) $fatal(1,"out-of-range JALR did not fault cleanly");
 
+  // The single-outstanding fabric orders writes before a following FENCE/read.
+  @(negedge clk);rst=1;
+  mem[0]=imm(8,0,42,0,'h13);mem[1]=imm(1,0,3,0,'h13);mem[2]=sw(1,0,'h100);
+  mem[3]=32'h0ff0000f|(9<<15)|(8<<7);
+  mem[4]=imm(2,0,'h100,2,'h03);mem[5]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[2]!==3 || dut.regs[8]!==42 || mem[64]!==3 || write_count!=1)
+   $fatal(1,"FENCE ordering or reserved fields failed");
+
   // Reject reserved shift, ALU, branch and JALR encodings.
   @(negedge clk);rst=1;mem[0]=imm(1,0,'h020,1,'h13);
   restart();wait_stop();
@@ -274,6 +283,9 @@ module tb_rv32_minimal;
   @(negedge clk);rst=1;mem[0]=imm(1,0,0,1,'h67);
   restart();wait_stop();
   if(!fault || pc_debug!==0) $fatal(1,"reserved JALR accepted");
+  @(negedge clk);rst=1;mem[0]=32'h0000100f;
+  restart();wait_stop();
+  if(!fault || pc_debug!==0) $fatal(1,"unsupported FENCE.I accepted");
 
   @(negedge clk);rst=1;mem[0]=32'hffffffff;
   restart();wait_stop();

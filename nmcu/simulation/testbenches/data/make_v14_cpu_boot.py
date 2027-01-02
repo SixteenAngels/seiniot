@@ -63,6 +63,7 @@ def image():
     emit(i_type(2, 0, 0x7e, 0));emit(store(2, 5, 13, 0))
     emit(i_type(2, 0, 0x123, 0));emit(store(2, 5, 14, 1))
     emit(i_type(4, 5, 12, 2, 0x03));emit(store(4, 5, 16))
+    emit(0x0ff0000f)  # fence iorw, iorw on the single-outstanding fabric
     emit(0x00100073)  # ebreak (the test core halts here)
     assert len(words) <= 64
     words.extend([0] * (64 - len(words)))
