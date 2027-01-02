@@ -1,7 +1,7 @@
 name: Experimental v14 iCE40 fit study
 on:
   push:
-    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence]
+    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence, v14-irq-controller]
     paths: ['nmcu/rtl/**', 'nmcu/synthesis/v14_mcu_fit_top.sv', 'nmcu/simulation/testbenches/data/v14_cpu_boot.hex', '.github/workflows/nmcu-v14-ice40.yml']
   workflow_dispatch:
 permissions:
@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p reports
-          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv nmcu/synthesis/v14_mcu_fit_top.sv"
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/irq_controller.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv nmcu/synthesis/v14_mcu_fit_top.sv"
           echo "Exploratory CPU + NPU: UP5K SG48, 24 MHz, test ROM, no reviewed pinout or physical transport." | tee reports/summary.txt
           yosys -V | tee -a reports/summary.txt
           nextpnr-ice40 --version | tee -a reports/summary.txt

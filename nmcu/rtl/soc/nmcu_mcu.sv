@@ -8,7 +8,7 @@ module nmcu_mcu #(
  input logic clk,rst,
  output logic halted,fault,
  output logic [31:0] pc_debug,
- output logic timer_irq,npu_irq
+ output logic timer_irq,npu_irq,soc_irq
 );
  logic req_valid,req_write,req_ready,rsp_valid,rsp_error,rsp_ready;
  logic [15:0] req_addr;
@@ -27,6 +27,6 @@ module nmcu_mcu #(
   .clk(clk),.rst(rst),.req_valid(req_valid),.req_write(req_write),.req_addr(req_addr),
   .req_wdata(req_wdata),.req_wstrb(req_wstrb),.req_ready(req_ready),
   .rsp_valid(rsp_valid),.rsp_error(rsp_error),.rsp_rdata(rsp_rdata),.rsp_ready(rsp_ready),
-  .timer_irq(timer_irq),.npu_irq(npu_irq)
+  .timer_irq(timer_irq),.npu_irq(npu_irq),.soc_irq(soc_irq)
  );
 endmodule

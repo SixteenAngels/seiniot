@@ -1,6 +1,7 @@
 // Experimental single-master synchronous register fabric for the NMCU.
 // NPU: 0x0000..0xBFFF; system RAM: 0xC000..0xDFFF;
-// boot ROM: 0xE000..0xEFFF; timer: 0xF000..0xF00F.
+// boot ROM: 0xE000..0xEFFF; timer: 0xF000..0xF00F;
+// interrupt controller: 0xF010..0xF01F.
 // The NPU scratchpad must fit below 0xC000 (BANKS*DEPTH <= 11264).
 module nmcu_soc #(
  parameter BANKS=4, DEPTH=256, AW=$clog2(BANKS*DEPTH), LANES=4,
@@ -15,9 +16,9 @@ module nmcu_soc #(
  output logic rsp_valid,rsp_error,
  output logic [31:0] rsp_rdata,
  input logic rsp_ready,
- output logic timer_irq,npu_irq
+ output logic timer_irq,npu_irq,soc_irq
 );
- typedef enum logic [2:0] {IDLE,DECODE,TIMER_ACCESS,RAM_ACCESS,ROM_ACCESS,NPU_REQUEST,NPU_RESPONSE,RESPONSE} state_t;
+ typedef enum logic [3:0] {IDLE,DECODE,TIMER_ACCESS,IRQ_ACCESS,RAM_ACCESS,ROM_ACCESS,NPU_REQUEST,NPU_RESPONSE,RESPONSE} state_t;
  state_t state;
  logic saved_write;
  logic [15:0] saved_addr;
@@ -25,6 +26,8 @@ module nmcu_soc #(
  logic [3:0] saved_wstrb;
  logic timer_req,timer_ready,timer_error;
  logic [31:0] timer_rdata;
+ logic irq_req,irq_ready,irq_error;
+ logic [31:0] irq_rdata;
  logic npu_req_valid,npu_req_ready,npu_rsp_valid,npu_rsp_ready,npu_rsp_error;
  logic [31:0] npu_rsp_rdata;
  logic [31:0] system_ram [0:SYS_RAM_WORDS-1];
@@ -42,6 +45,7 @@ module nmcu_soc #(
  assign req_ready=!rst && state==IDLE;
  assign rsp_valid=!rst && state==RESPONSE;
  assign timer_req=state==TIMER_ACCESS;
+ assign irq_req=state==IRQ_ACCESS;
  assign npu_req_valid=state==NPU_REQUEST;
  assign npu_rsp_ready=state==NPU_RESPONSE;
 
@@ -49,6 +53,11 @@ module nmcu_soc #(
   .clk(clk),.rst(rst),.req(timer_req),.write(saved_write),.addr(saved_addr[3:0]),
   .wdata(saved_wdata),.wstrb(saved_wstrb),.ready(timer_ready),.error(timer_error),
   .rdata(timer_rdata),.irq(timer_irq)
+ );
+ irq_controller interrupt_controller(
+  .clk(clk),.rst(rst),.sources({npu_irq,timer_irq}),.req(irq_req),.write(saved_write),
+  .addr(saved_addr[3:0]),.wdata(saved_wdata),.wstrb(saved_wstrb),.ready(irq_ready),
+  .error(irq_error),.rdata(irq_rdata),.irq(soc_irq)
  );
  nmcu_mmio #(.BANKS(BANKS),.DEPTH(DEPTH),.AW(AW),.LANES(LANES)) npu(
   .clk(clk),.rst(rst),.req_valid(npu_req_valid),.req_write(saved_write),
@@ -71,6 +80,7 @@ module nmcu_soc #(
     // Decode registered request fields to shorten the CPU-to-fabric path.
     DECODE: begin
      if(saved_addr[15:4]==12'hf00) state<=TIMER_ACCESS;
+     else if(saved_addr[15:4]==12'hf01) state<=IRQ_ACCESS;
      else if(saved_addr[15:13]==3'b110) state<=RAM_ACCESS;
      else if(saved_addr[15:12]==4'he) state<=ROM_ACCESS;
      else if(saved_addr<16'hc000 && (!saved_write || saved_wstrb==4'hf))
@@ -79,6 +89,9 @@ module nmcu_soc #(
     end
     TIMER_ACCESS: if(timer_ready) begin
      rsp_error<=timer_error;rsp_rdata<=timer_rdata;state<=RESPONSE;
+    end
+    IRQ_ACCESS: if(irq_ready) begin
+     rsp_error<=irq_error;rsp_rdata<=irq_rdata;state<=RESPONSE;
     end
     RAM_ACCESS: begin
      rsp_rdata<=0;

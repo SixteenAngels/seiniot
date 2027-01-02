@@ -1,5 +1,5 @@
 module tb_nmcu_mcu #(parameter LANES=4);
- logic clk=0,rst=1,halted,fault,timer_irq,npu_irq;
+ logic clk=0,rst=1,halted,fault,timer_irq,npu_irq,soc_irq;
  logic [31:0] pc_debug;
  logic [3:0] seen=0;
  logic [2:0] byte_seen=0;
@@ -51,6 +51,7 @@ module tb_nmcu_mcu #(parameter LANES=4);
       dut.fabric.system_ram[2]!==2 || dut.fabric.system_ram[3]!==32'h01237eff ||
       dut.fabric.system_ram[4]!==32'h01237eff) $fatal(1,"CPU system RAM contents");
    if(timer_irq) $fatal(1,"unexpected timer interrupt");
+   if(soc_irq) $fatal(1,"masked interrupt controller output asserted");
    $display("BENCH_CPU,%0d,%0d",LANES,cycles);
   end
  endtask
