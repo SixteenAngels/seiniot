@@ -2,6 +2,7 @@
 // Unsupported instructions, bus errors and misaligned accesses halt with fault.
 module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  input logic clk,rst,
+ input logic irq_external,
  output logic req_valid,req_write,
  output logic [15:0] req_addr,
  output logic [31:0] req_wdata,
@@ -13,7 +14,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  output logic halted,fault,
  output logic [31:0] pc_debug
 );
- typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,LOAD_EXTRACT,STOPPED} state_t;
+ typedef enum logic [3:0] {FETCH_CHECK,FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,LOAD_EXTRACT,STOPPED} state_t;
  state_t state;
  logic [31:0] pc,instruction,regs [0:31];
  logic [31:0] addr_q;
@@ -25,6 +26,9 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  logic [2:0] mem_funct3;
  logic [3:0] mem_wstrb_q;
  logic [4:0] load_rd;
+ logic mstatus_mie,mstatus_mpie,mie_meie;
+ logic [13:0] mtvec_word,mepc_word;
+ logic [31:0] mcause,mscratch;
  wire [4:0] rd=instruction[11:7],rs1=instruction[19:15],rs2=instruction[24:20];
  logic [31:0] read_a,read_b,writeback_data;
  logic [4:0] writeback_rd;
@@ -42,6 +46,9 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  logic [31:0] alu_a_q,alu_b_q,alu_result;
  logic [2:0] alu_f3_q;
  logic alu_sub_q,alu_arith_q,alu_valid,branch_valid,branch_condition;
+ logic csr_valid,csr_write;
+ logic [31:0] csr_old,csr_operand,csr_new;
+ wire take_irq=irq_external && mstatus_mie && mie_meie;
  wire alu_is_reg=instruction[5];
  wire [31:0] alu_operand=alu_is_reg?b:imm_i;
  wire [31:0] add_operand=alu_b_q^{32{alu_sub_q}};
@@ -63,6 +70,28 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  assign pc_debug=pc;
  assign halted=(state==STOPPED);
  assign rsp_ready=(state==FETCH_RSP || state==MEM_RSP);
+ // Minimal machine-mode CSRs. Only the listed fields are implemented.
+ always_comb begin
+  csr_valid=1;csr_old=0;
+  case(instruction[31:20])
+   12'h300: csr_old=32'h00001800|({31'b0,mstatus_mpie}<<7)|({31'b0,mstatus_mie}<<3);
+   12'h304: csr_old={20'b0,mie_meie,11'b0};
+   12'h305: csr_old={16'b0,mtvec_word,2'b0};
+   12'h340: csr_old=mscratch;
+   12'h341: csr_old={16'b0,mepc_word,2'b0};
+   12'h342: csr_old=mcause;
+   12'h344: csr_old={20'b0,irq_external,11'b0};
+   default: csr_valid=0;
+  endcase
+  csr_operand=instruction[14]?{27'b0,rs1}:a;
+  csr_write=0;csr_new=csr_old;
+  case(instruction[14:12])
+   3'b001,3'b101: begin csr_write=1;csr_new=csr_operand;end
+   3'b010,3'b110: begin csr_write=(rs1!=0);csr_new=csr_old|csr_operand;end
+   3'b011,3'b111: begin csr_write=(rs1!=0);csr_new=csr_old&~csr_operand;end
+   default: csr_valid=0;
+  endcase
+ end
  // Validate the instruction before latching operands into the shared ALU.
  always_comb begin
   alu_valid=1;
@@ -115,7 +144,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  end
  always_comb begin
   req_valid=0;req_write=0;req_addr=0;req_wdata=0;req_wstrb=0;
-  if(state==FETCH_REQ && pc[31:16]==0 && pc[1:0]==0) begin
+  if(state==FETCH_REQ) begin
    req_valid=1;req_addr=pc[15:0];
   end else if(state==MEM_REQ) begin
    req_valid=1;req_write=mem_write;req_addr={addr_q[15:2],2'b00};req_wdata=mem_wdata_q;
@@ -124,15 +153,24 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  end
  always_ff @(posedge clk) begin
   if(rst) begin
-   state<=FETCH_REQ;pc<=RESET_PC;instruction<=0;fault<=0;
+   state<=FETCH_CHECK;pc<=RESET_PC;instruction<=0;fault<=0;
    addr_q<=0;branch_target_q<=0;branch_taken_q<=0;mem_data<=0;mem_wdata_q<=0;load_data_q<=0;
    mem_write<=0;mem_funct3<=0;mem_wstrb_q<=0;load_rd<=0;writeback_rd<=0;writeback_data<=0;
    alu_a_q<=0;alu_b_q<=0;alu_f3_q<=0;alu_sub_q<=0;alu_arith_q<=0;
+   mstatus_mie<=0;mstatus_mpie<=0;mie_meie<=0;mtvec_word<=0;mepc_word<=0;mcause<=0;mscratch<=0;
   end else case(state)
-   FETCH_REQ: begin
+   // Check interrupts before offering a fetch. Once offered, the request stays
+   // asserted through backpressure even if an interrupt arrives meanwhile.
+   FETCH_CHECK: begin
     if(pc[31:16]!=0 || pc[1:0]!=0) begin fault<=1;state<=STOPPED;end
-    else if(req_ready) state<=FETCH_RSP;
+    else if(take_irq) begin
+     mepc_word<=pc[15:2];mcause<=32'h8000000b;
+     mstatus_mpie<=mstatus_mie;mstatus_mie<=0;
+     pc<={16'b0,mtvec_word,2'b0};state<=FETCH_CHECK;
+    end
+    else state<=FETCH_REQ;
    end
+   FETCH_REQ: if(req_ready) state<=FETCH_RSP;
    FETCH_RSP: if(rsp_valid) begin
     if(rsp_error) begin fault<=1;state<=STOPPED;end
     else begin instruction<=rsp_rdata;state<=READ_A;end
@@ -188,20 +226,36 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     end
     7'b0001111: begin // FENCE: this master has no outstanding or buffered access here.
      if(instruction[14:12]!=3'b000) begin fault<=1;state<=STOPPED;end
-     else begin pc<=pc+4;state<=FETCH_REQ;end
+     else begin pc<=pc+4;state<=FETCH_CHECK;end
     end
     7'b1110011: begin
-     if(instruction!=32'h00100073) fault<=1; // Only EBREAK is implemented.
-     state<=STOPPED;
+     if(instruction==32'h00100073) state<=STOPPED; // Debug EBREAK halt.
+     else if(instruction==32'h30200073) begin // MRET
+      pc<={16'b0,mepc_word,2'b0};mstatus_mie<=mstatus_mpie;mstatus_mpie<=1;
+      state<=FETCH_CHECK;
+     end else if(!csr_valid) begin fault<=1;state<=STOPPED;end
+     else begin
+      writeback_rd<=rd;writeback_data<=csr_old;pc<=pc+4;state<=WRITEBACK;
+      if(csr_write) case(instruction[31:20])
+       12'h300: begin mstatus_mie<=csr_new[3];mstatus_mpie<=csr_new[7];end
+       12'h304: mie_meie<=csr_new[11];
+       12'h305: mtvec_word<=csr_new[15:2]; // Direct mode, 16-bit address map.
+       12'h340: mscratch<=csr_new;
+       12'h341: mepc_word<=csr_new[15:2];
+       12'h342: mcause<=csr_new;
+       12'h344: ; // External pending is read-only.
+       default: ;
+      endcase
+     end
     end
     default: begin fault<=1;state<=STOPPED;end
    endcase
    ALU_EXEC: begin writeback_data<=alu_result;state<=WRITEBACK;end
-   WRITEBACK: state<=FETCH_REQ;
+   WRITEBACK: state<=FETCH_CHECK;
    BRANCH_CHECK: if(branch_taken_q) begin
     if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
-    else begin pc<=branch_target_q;state<=FETCH_REQ;end
-   end else begin pc<=pc+4;state<=FETCH_REQ;end
+    else begin pc<=branch_target_q;state<=FETCH_CHECK;end
+   end else begin pc<=pc+4;state<=FETCH_CHECK;end
    JUMP_CHECK: if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
     else begin pc<=branch_target_q;state<=WRITEBACK;end
    MEM_VALIDATE: if(addr_q[31:16]!=0 || invalid_alignment) begin fault<=1;state<=STOPPED;end
@@ -219,7 +273,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     if(rsp_error) begin fault<=1;state<=STOPPED;end
     else begin
      if(!mem_write) begin load_data_q<=rsp_rdata;state<=LOAD_EXTRACT;end
-     else begin pc<=pc+4;state<=FETCH_REQ;end
+     else begin pc<=pc+4;state<=FETCH_CHECK;end
     end
    end
    LOAD_EXTRACT: begin

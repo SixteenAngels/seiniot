@@ -1,7 +1,7 @@
 name: NMCU v14 SoC
 on:
   push:
-    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence, v14-irq-controller]
+    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence, v14-irq-controller, v14-cpu-interrupts]
   pull_request:
     paths: ['nmcu/**', '.github/workflows/nmcu-v14.yml']
   workflow_dispatch:
@@ -38,6 +38,9 @@ jobs:
           python3 nmcu/simulation/testbenches/data/make_v14_cpu_boot.py --check
           iverilog -g2012 -s tb_rv32_minimal -o /tmp/v14_cpu nmcu/rtl/soc/rv32_minimal.sv nmcu/simulation/testbenches/tb_rv32_minimal.sv
           vvp /tmp/v14_cpu
+          python3 nmcu/simulation/testbenches/data/make_v14_irq_boot.py --check
+          iverilog -g2012 -s tb_rv32_irq -o /tmp/v14_cpu_irq nmcu/rtl/soc/rv32_minimal.sv nmcu/simulation/testbenches/tb_rv32_irq.sv
+          vvp /tmp/v14_cpu_irq
       - name: Simulate CPU boot and NPU convolution
         run: |
           rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/irq_controller.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
@@ -49,6 +52,14 @@ jobs:
             vvp /tmp/v14_mcu | tee "$RUNNER_TEMP/v14-cpu-cycles/lanes-$lanes.log"
             grep '^BENCH_CPU,' "$RUNNER_TEMP/v14-cpu-cycles/lanes-$lanes.log" | awk -F, 'BEGIN {OFS=","} {print $2,NR,$3}' >> "$RUNNER_TEMP/v14-cpu-cycles/latency.csv"
           done
+      - name: Simulate firmware-driven timer interrupt and return
+        run: |
+          set -euo pipefail
+          rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/irq_controller.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
+          for lanes in 2 4; do
+            iverilog -g2012 -s tb_nmcu_irq -Ptb_nmcu_irq.LANES=$lanes -o /tmp/v14_mcu_irq $rtl nmcu/simulation/testbenches/tb_nmcu_irq.sv
+            vvp /tmp/v14_mcu_irq
+          done
       - name: Generic synthesis of experimental CPU system
         run: |
           rtl="nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/rtl/npu/banked_conv1d.sv nmcu/rtl/host/nmcu_mmio.sv nmcu/rtl/soc/interval_timer.sv nmcu/rtl/soc/irq_controller.sv nmcu/rtl/soc/nmcu_soc.sv nmcu/rtl/soc/rv32_minimal.sv nmcu/rtl/soc/nmcu_mcu.sv"
@@ -57,3 +68,4 @@ jobs:
         with:
           name: v14-cpu-boot-cycles
           path: ${{ runner.temp }}/v14-cpu-cycles/
+

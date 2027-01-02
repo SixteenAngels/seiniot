@@ -15,7 +15,7 @@ module nmcu_mcu #(
  logic [31:0] req_wdata,rsp_rdata;
  logic [3:0] req_wstrb;
  rv32_minimal #(.RESET_PC(RESET_PC)) cpu(
-  .clk(clk),.rst(rst),.req_valid(req_valid),.req_write(req_write),.req_addr(req_addr),
+  .clk(clk),.rst(rst),.irq_external(soc_irq),.req_valid(req_valid),.req_write(req_write),.req_addr(req_addr),
   .req_wdata(req_wdata),.req_wstrb(req_wstrb),.req_ready(req_ready),
   .rsp_valid(rsp_valid),.rsp_error(rsp_error),.rsp_rdata(rsp_rdata),.rsp_ready(rsp_ready),
   .halted(halted),.fault(fault),.pc_debug(pc_debug)

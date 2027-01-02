@@ -1,5 +1,6 @@
 module tb_rv32_minimal;
  logic clk=0,rst=1,req_valid,req_write,req_ready,rsp_valid,rsp_error,rsp_ready,halted,fault;
+ logic irq_external=0;
  logic [15:0] req_addr;
  logic [31:0] req_wdata,rsp_rdata,pc_debug;
  logic [3:0] req_wstrb;
