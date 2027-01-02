@@ -16,8 +16,9 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
 );
  typedef enum logic [4:0] {INIT_MCAUSE,FETCH_CHECK,FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,CSR_WRITE,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,LOAD_EXTRACT,STOPPED} state_t;
  state_t state;
- // The two internal slots share the synchronous register memory with x0..x31.
- logic [31:0] pc,instruction,regs [0:33];
+ // Two internal slots share the register memory; padding supplies the full
+ // six-bit address range for synthesis. Only entries 0..33 are accessed.
+ logic [31:0] pc,instruction,regs [0:63];
  logic [31:0] addr_q;
  logic [31:0] branch_target_q;
  logic branch_taken_q;
