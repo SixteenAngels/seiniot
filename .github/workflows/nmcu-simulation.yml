@@ -90,7 +90,7 @@ jobs:
       - name: Batched reads with three and five banks
         run: |
           set -eu
-          for spec in "3 2" "3 4" "3 8" "5 3" "5 4" "5 8"; do
+          for spec in "3 2" "3 3" "3 4" "3 8" "5 3" "5 4" "5 5" "5 8"; do
             set -- $spec
             iverilog -g2012 -s tb_banked_varbanks -Ptb_banked_varbanks.BANKS=$1 -Ptb_banked_varbanks.LANES=$2 -o /tmp/banked_varbanks nmcu/rtl/dma/word_copy_dma.sv nmcu/rtl/memory/banked_scratchpad.sv nmcu/rtl/npu/parallel_mac.sv nmcu/rtl/npu/parallel_mac_pipe.sv nmcu/rtl/npu/requantize.sv nmcu/rtl/npu/dot_engine.sv nmcu/rtl/npu/banked_dot_subsystem.sv nmcu/simulation/testbenches/tb_banked_varbanks.sv
             vvp /tmp/banked_varbanks

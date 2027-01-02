@@ -39,7 +39,10 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
  assign dready=!npu_busy && ready[0];assign dvalid=!npu_busy && valid[0];assign drdata=rdata[0+:32];
  assign engine_start=state==START_ENGINE;assign engine_valid=state==FEED;
  for(genvar p=0;p<BANKS;p=p+1) begin: port_indices
-  assign lane_index[p]={1'b0,batch_offset}+(BW+1)'(p);
+  // If every lane fits in one batch, its lane number is fixed. This avoids
+  // variable lane-write multiplexers without changing the multi-batch path.
+  if(LANES<=BANKS) assign lane_index[p]=(BW+1)'(p);
+  else assign lane_index[p]={1'b0,batch_offset}+(BW+1)'(p);
   assign operand_index[p]={1'b0,group_index}+(AW+2)'(lane_index[p]);
   assign active[p]=(lane_index[p]<(BW+1)'(LANES)) && (operand_index[p]<{1'b0,len});
  end
@@ -87,13 +90,25 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
     // The synchronous RAM presents each requested result in the next state.
     XREQ: state<=XWAIT;
     XWAIT: begin
-     for(integer p=0;p<BANKS;p=p+1)if(active_q[p])xs[lane_index[p]*8+:8]<=rdata[p*32+:8];
+     if(LANES<=BANKS) begin
+      for(integer p=0;p<((LANES<BANKS)?LANES:BANKS);p=p+1)
+       if(active_q[p]) xs[p*8+:8]<=rdata[p*32+:8];
+     end else begin
+      for(integer p=0;p<BANKS;p=p+1)
+       if(active_q[p]) xs[lane_index[p]*8+:8]<=rdata[p*32+:8];
+     end
      state<=WREQ;
     end
     WREQ: state<=WWAIT;
     WWAIT: begin
-     for(integer p=0;p<BANKS;p=p+1)if(active_q[p])ws[lane_index[p]*8+:8]<=rdata[p*32+:8];
-     if(next_batch<(BW+1)'(LANES) && next_batch_global<{1'b0,len}) begin batch_offset<=next_batch[BW-1:0];state<=PREP_BATCH;end
+     if(LANES<=BANKS) begin
+      for(integer p=0;p<((LANES<BANKS)?LANES:BANKS);p=p+1)
+       if(active_q[p]) ws[p*8+:8]<=rdata[p*32+:8];
+     end else begin
+      for(integer p=0;p<BANKS;p=p+1)
+       if(active_q[p]) ws[lane_index[p]*8+:8]<=rdata[p*32+:8];
+     end
+     if(LANES>BANKS && next_batch<(BW+1)'(LANES) && next_batch_global<{1'b0,len}) begin batch_offset<=next_batch[BW-1:0];state<=PREP_BATCH;end
      else state<=FEED;
     end
     FEED: if(engine_ready) begin
@@ -106,3 +121,4 @@ module banked_dot_subsystem #(parameter BANKS=4,DEPTH=256,AW=$clog2(BANKS*DEPTH)
   end
  end
 endmodule
+
