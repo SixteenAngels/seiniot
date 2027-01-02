@@ -10,7 +10,8 @@ module tb_rv32_minimal;
  logic [15:0] saved_addr;
  logic [31:0] saved_data;
  logic [3:0] saved_strb;
- integer tick=0,write_count=0;
+ integer tick=0,write_count=0,seed=1729,mode,f3,f7,imm_field;
+ logic [31:0] va,vb,expected,imm_ext;
  always #5 clk=~clk;
  assign req_ready=!rst && !pending && (tick%3==0);
  assign rsp_valid=!rst && pending && delay_count==0;
@@ -35,6 +36,21 @@ module tb_rv32_minimal;
  endfunction
  function automatic [31:0] arith(input integer rd,input integer rs1,input integer rs2,input integer sub);
   arith=(sub<<30)|(rs2<<20)|(rs1<<15)|(rd<<7)|'h33;
+ endfunction
+ function automatic [31:0] regop(input integer rd,input integer rs1,input integer rs2,input integer f3,input integer f7);
+  regop=(f7<<25)|(rs2<<20)|(rs1<<15)|(f3<<12)|(rd<<7)|'h33;
+ endfunction
+ function automatic [31:0] jal(input integer rd,input integer offset);
+  integer n;
+  begin
+   n=offset&'h1fffff;
+   jal=(((n>>20)&1)<<31)|(((n>>1)&'h3ff)<<21)|(((n>>11)&1)<<20)|
+       (((n>>12)&'hff)<<12)|(rd<<7)|'h6f;
+  end
+ endfunction
+ function automatic [31:0] load_upper(input integer rd,input [31:0] value);
+  reg [31:0] upper;
+  begin upper=(value+32'h800)>>12;load_upper=(upper<<12)|(rd<<7)|'h37;end
  endfunction
 
  always @(posedge clk) begin
@@ -93,6 +109,136 @@ module tb_rv32_minimal;
   if(fault || mem[64]!==3 || mem[65]!==7 || mem[66]!==1 || write_count!=3 ||
      dut.regs[4]!==7 || dut.regs[6]!==10 || dut.regs[7]!==7 || dut.regs[8]!==1)
    $fatal(1,"CPU arithmetic, branching or memory error");
+
+  // Signed and unsigned comparisons, logic, shifts and register arithmetic.
+  @(negedge clk);rst=1;
+  mem[0]=imm(1,0,-8,0,'h13);mem[1]=imm(2,0,3,0,'h13);mem[2]=imm(21,0,35,0,'h13);
+  mem[3]=imm(3,1,-1,2,'h13);mem[4]=imm(4,1,-1,3,'h13);
+  mem[5]=imm(5,1,7,4,'h13);mem[6]=imm(6,0,5,6,'h13);
+  mem[7]=imm(7,2,3,1,'h13);mem[8]=imm(8,1,1,5,'h13);mem[9]=imm(9,1,'h401,5,'h13);
+  mem[10]=regop(10,2,21,1,0);mem[11]=regop(11,1,2,2,0);mem[12]=regop(12,1,2,3,0);
+  mem[13]=regop(13,2,6,4,0);mem[14]=regop(14,1,2,5,0);mem[15]=regop(15,1,2,5,'h20);
+  mem[16]=regop(16,2,6,6,0);mem[17]=regop(17,2,6,7,0);
+  mem[18]=regop(18,2,6,0,0);mem[19]=regop(19,2,6,0,'h20);
+  mem[20]=imm(0,0,77,0,'h13);mem[21]=imm(20,0,1,0,'h13);mem[22]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[3]!==1 || dut.regs[4]!==1 || dut.regs[5]!==32'hffffffff ||
+     dut.regs[6]!==5 || dut.regs[7]!==24 || dut.regs[8]!==32'h7ffffffc ||
+     dut.regs[9]!==32'hfffffffc || dut.regs[10]!==24 || dut.regs[11]!==1 ||
+     dut.regs[12]!==0 || dut.regs[13]!==6 || dut.regs[14]!==32'h1fffffff ||
+     dut.regs[15]!==32'hffffffff || dut.regs[16]!==7 || dut.regs[17]!==1 ||
+     dut.regs[18]!==8 || dut.regs[19]!==32'hfffffffe || dut.regs[20]!==1)
+   $fatal(1,"extended integer operation mismatch");
+
+  // Deterministic random operands, checked independently in the testbench.
+  for(integer t=0;t<100;t=t+1) begin
+   @(negedge clk);rst=1;va=$random(seed);vb=$random(seed);mode=t%10;f7=0;
+   case(mode)
+    0: begin f3=0;expected=va+vb;end
+    1: begin f3=0;f7='h20;expected=va-vb;end
+    2: begin f3=1;expected=va<<vb[4:0];end
+    3: begin f3=2;expected=($signed(va)<$signed(vb))?1:0;end
+    4: begin f3=3;expected=(va<vb)?1:0;end
+    5: begin f3=4;expected=va^vb;end
+    6: begin f3=5;expected=va>>vb[4:0];end
+    7: begin f3=5;f7='h20;expected=$signed(va)>>>vb[4:0];end
+    8: begin f3=6;expected=va|vb;end
+    default: begin f3=7;expected=va&vb;end
+   endcase
+   mem[0]=load_upper(1,va);mem[1]=imm(1,1,va&4095,0,'h13);
+   mem[2]=load_upper(2,vb);mem[3]=imm(2,2,vb&4095,0,'h13);
+   mem[4]=regop(3,1,2,f3,f7);mem[5]=32'h00100073;
+   restart();wait_stop();
+   if(fault || dut.regs[3]!==expected) $fatal(1,"random register ALU case %0d",t);
+  end
+  for(integer t=0;t<90;t=t+1) begin
+   @(negedge clk);rst=1;va=$random(seed);vb=$random(seed);mode=t%9;
+   imm_field=vb&4095;imm_ext={{20{imm_field[11]}},imm_field[11:0]};
+   case(mode)
+    0: begin f3=0;expected=va+imm_ext;end
+    1: begin f3=2;expected=($signed(va)<$signed(imm_ext))?1:0;end
+    2: begin f3=3;expected=(va<imm_ext)?1:0;end
+    3: begin f3=4;expected=va^imm_ext;end
+    4: begin f3=6;expected=va|imm_ext;end
+    5: begin f3=7;expected=va&imm_ext;end
+    6: begin f3=1;imm_field=vb&31;expected=va<<vb[4:0];end
+    7: begin f3=5;imm_field=vb&31;expected=va>>vb[4:0];end
+    default: begin f3=5;imm_field=(vb&31)|'h400;expected=$signed(va)>>>vb[4:0];end
+   endcase
+   mem[0]=load_upper(1,va);mem[1]=imm(1,1,va&4095,0,'h13);
+   mem[2]=imm(3,1,imm_field,f3,'h13);mem[3]=32'h00100073;
+   restart();wait_stop();
+   if(fault || dut.regs[3]!==expected) $fatal(1,"random immediate ALU case %0d",t);
+  end
+
+  // Six taken branch conditions plus signed and unsigned not-taken cases.
+  @(negedge clk);rst=1;
+  mem[0]=imm(1,0,-1,0,'h13);mem[1]=imm(2,0,1,0,'h13);mem[2]=imm(3,0,0,0,'h13);
+  mem[3]=branch(1,1,8,0);mem[4]=imm(3,3,100,0,'h13);mem[5]=imm(3,3,1,0,'h13);
+  mem[6]=branch(1,2,8,1);mem[7]=imm(3,3,100,0,'h13);mem[8]=imm(3,3,1,0,'h13);
+  mem[9]=branch(1,2,8,4);mem[10]=imm(3,3,100,0,'h13);mem[11]=imm(3,3,1,0,'h13);
+  mem[12]=branch(2,1,8,5);mem[13]=imm(3,3,100,0,'h13);mem[14]=imm(3,3,1,0,'h13);
+  mem[15]=branch(2,1,8,6);mem[16]=imm(3,3,100,0,'h13);mem[17]=imm(3,3,1,0,'h13);
+  mem[18]=branch(1,2,8,7);mem[19]=imm(3,3,100,0,'h13);mem[20]=imm(3,3,1,0,'h13);
+  mem[21]=branch(2,1,8,4);mem[22]=imm(3,3,2,0,'h13);
+  mem[23]=branch(1,2,8,6);mem[24]=imm(3,3,4,0,'h13);mem[25]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[3]!==12) $fatal(1,"signed/unsigned branch mismatch");
+
+  // AUIPC, JAL link, JALR bit-zero clearing, and skipped instructions.
+  @(negedge clk);rst=1;
+  mem[0]=imm(9,0,0,0,'h13);mem[1]=(1<<12)|(1<<7)|'h17;
+  mem[2]=jal(5,8);mem[3]=imm(9,0,99,0,'h13);mem[4]=imm(6,0,29,0,'h13);
+  mem[5]=imm(7,6,0,0,'h67);mem[6]=imm(9,0,88,0,'h13);
+  mem[7]=regop(8,5,7,0,0);mem[8]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[1]!==32'h1004 || dut.regs[5]!==12 || dut.regs[7]!==24 ||
+     dut.regs[8]!==36 || dut.regs[9]!==0) $fatal(1,"jump or link mismatch");
+
+  // JALR must use the old source even when it also writes the link there.
+  @(negedge clk);rst=1;
+  mem[0]=imm(5,0,17,0,'h13);mem[1]=imm(5,5,0,0,'h67);
+  mem[2]=32'hffffffff;mem[3]=32'hffffffff;mem[4]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[5]!==8 || pc_debug!==16) $fatal(1,"JALR source/link hazard");
+
+  // A misaligned target is harmless if a conditional branch is not taken.
+  @(negedge clk);rst=1;
+  mem[0]=imm(1,0,1,0,'h13);mem[1]=branch(0,1,2,0);mem[2]=32'h00100073;
+  restart();wait_stop();
+  if(fault || pc_debug!==8) $fatal(1,"untaken misaligned branch faulted");
+
+  // A negative JAL offset forms a small loop without writing x0.
+  @(negedge clk);rst=1;
+  mem[0]=imm(1,0,2,0,'h13);mem[1]=imm(1,1,-1,0,'h13);
+  mem[2]=branch(1,0,8,0);mem[3]=jal(0,-8);mem[4]=imm(2,0,5,0,'h13);mem[5]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[1]!==0 || dut.regs[2]!==5) $fatal(1,"backward JAL mismatch");
+
+  // A failed JALR must not write its link register.
+  @(negedge clk);rst=1;
+  mem[0]=imm(7,0,42,0,'h13);mem[1]=imm(6,0,27,0,'h13);mem[2]=imm(7,6,0,0,'h67);
+  restart();wait_stop();
+  if(!fault || pc_debug!==8 || dut.regs[7]!==42) $fatal(1,"misaligned JALR did not fault cleanly");
+  @(negedge clk);rst=1;
+  mem[0]=(16<<12)|(6<<7)|'h37;mem[1]=imm(7,0,42,0,'h13);mem[2]=imm(7,6,0,0,'h67);
+  restart();wait_stop();
+  if(!fault || pc_debug!==8 || dut.regs[7]!==42) $fatal(1,"out-of-range JALR did not fault cleanly");
+
+  // Reject reserved shift, ALU, branch and JALR encodings.
+  @(negedge clk);rst=1;mem[0]=imm(1,0,'h020,1,'h13);
+  restart();wait_stop();
+  if(!fault || pc_debug!==0) $fatal(1,"reserved shift accepted");
+  @(negedge clk);rst=1;mem[0]=regop(1,0,0,4,'h20);
+  restart();wait_stop();
+  if(!fault || pc_debug!==0) $fatal(1,"reserved ALU operation accepted");
+  @(negedge clk);rst=1;mem[0]=branch(0,0,8,2);
+  restart();wait_stop();
+  if(!fault || pc_debug!==0) $fatal(1,"reserved branch accepted");
+  @(negedge clk);rst=1;mem[0]=imm(1,0,0,1,'h67);
+  restart();wait_stop();
+  if(!fault || pc_debug!==0) $fatal(1,"reserved JALR accepted");
+
   @(negedge clk);rst=1;mem[0]=32'hffffffff;
   restart();wait_stop();
   if(!fault || pc_debug!==0) $fatal(1,"unsupported instruction did not fault");
@@ -110,7 +256,7 @@ module tb_rv32_minimal;
   @(negedge clk);rst=1;mem[0]=branch(0,0,2,0);
   restart();wait_stop();
   if(!fault || pc_debug!==0) $fatal(1,"misaligned branch did not fault");
-  $display("PASS experimental CPU subset, stalled requests and fault handling");$finish;
+  $display("PASS experimental CPU arithmetic, control flow, stalls and fault handling");$finish;
  end
  initial begin #1000000;$fatal(1,"CPU unit timeout");end
 endmodule

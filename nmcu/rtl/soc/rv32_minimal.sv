@@ -13,7 +13,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  output logic halted,fault,
  output logic [31:0] pc_debug
 );
- typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,WRITEBACK,BRANCH_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
+ typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
  state_t state;
  logic [31:0] pc,instruction,regs [0:31];
  logic [31:0] addr_q;
@@ -30,10 +30,67 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  wire [31:0] imm_i={{20{instruction[31]}},instruction[31:20]};
  wire [31:0] imm_s={{20{instruction[31]}},instruction[31:25],instruction[11:7]};
  wire [31:0] imm_b={{19{instruction[31]}},instruction[31],instruction[7],instruction[30:25],instruction[11:8],1'b0};
+ wire [31:0] imm_u={instruction[31:12],12'b0};
+ wire [31:0] imm_j={{11{instruction[31]}},instruction[31],instruction[19:12],instruction[20],instruction[30:21],1'b0};
  wire [31:0] load_addr=a+imm_i,store_addr=a+imm_s,branch_target=pc+imm_b;
+ logic [31:0] imm_result,reg_result;
+ logic imm_valid,reg_valid,branch_valid,branch_condition;
  assign pc_debug=pc;
  assign halted=(state==STOPPED);
  assign rsp_ready=(state==FETCH_RSP || state==MEM_RSP);
+ always_comb begin
+  imm_result=0;imm_valid=1;
+  case(instruction[14:12])
+   3'b000: imm_result=a+imm_i;
+   3'b010: imm_result=($signed(a)<$signed(imm_i))?32'd1:32'd0;
+   3'b011: imm_result=(a<imm_i)?32'd1:32'd0;
+   3'b100: imm_result=a^imm_i;
+   3'b110: imm_result=a|imm_i;
+   3'b111: imm_result=a&imm_i;
+   3'b001: if(instruction[31:25]==7'b0000000) imm_result=a<<instruction[24:20];
+    else imm_valid=0;
+   3'b101: case(instruction[31:25])
+    7'b0000000: imm_result=a>>instruction[24:20];
+    7'b0100000: imm_result=$signed(a)>>>instruction[24:20];
+    default: imm_valid=0;
+   endcase
+   default: imm_valid=0;
+  endcase
+ end
+ always_comb begin
+  reg_result=0;reg_valid=1;
+  case(instruction[14:12])
+   3'b000: case(instruction[31:25])
+    7'b0000000: reg_result=a+b;
+    7'b0100000: reg_result=a-b;
+    default: reg_valid=0;
+   endcase
+   3'b001: if(instruction[31:25]==0) reg_result=a<<b[4:0];else reg_valid=0;
+   3'b010: if(instruction[31:25]==0) reg_result=($signed(a)<$signed(b))?32'd1:32'd0;else reg_valid=0;
+   3'b011: if(instruction[31:25]==0) reg_result=(a<b)?32'd1:32'd0;else reg_valid=0;
+   3'b100: if(instruction[31:25]==0) reg_result=a^b;else reg_valid=0;
+   3'b101: case(instruction[31:25])
+    7'b0000000: reg_result=a>>b[4:0];
+    7'b0100000: reg_result=$signed(a)>>>b[4:0];
+    default: reg_valid=0;
+   endcase
+   3'b110: if(instruction[31:25]==0) reg_result=a|b;else reg_valid=0;
+   3'b111: if(instruction[31:25]==0) reg_result=a&b;else reg_valid=0;
+   default: reg_valid=0;
+  endcase
+ end
+ always_comb begin
+  branch_valid=1;branch_condition=0;
+  case(instruction[14:12])
+   3'b000: branch_condition=(a==b);
+   3'b001: branch_condition=(a!=b);
+   3'b100: branch_condition=($signed(a)<$signed(b));
+   3'b101: branch_condition=($signed(a)>=$signed(b));
+   3'b110: branch_condition=(a<b);
+   3'b111: branch_condition=(a>=b);
+   default: branch_valid=0;
+  endcase
+ end
  // Synchronous register reads and a registered writeback allow a target tool
  // to infer memory. General registers are unspecified after reset; x0 reads 0.
  always_ff @(posedge clk) begin
@@ -67,21 +124,23 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
    READ_B: state<=EXECUTE;
    EXECUTE: case(instruction[6:0])
     7'b0110111: begin // LUI
-     writeback_rd<=rd;writeback_data<={instruction[31:12],12'b0};
+     writeback_rd<=rd;writeback_data<=imm_u;
      pc<=pc+4;state<=WRITEBACK;
     end
-    7'b0010011: case(instruction[14:12])
-     3'b000: begin writeback_rd<=rd;writeback_data<=a+imm_i;pc<=pc+4;state<=WRITEBACK;end // ADDI
-     3'b111: begin writeback_rd<=rd;writeback_data<=a&imm_i;pc<=pc+4;state<=WRITEBACK;end // ANDI
-     default: begin fault<=1;state<=STOPPED;end
-    endcase
-    7'b0110011: begin // ADD and SUB only
-     if(instruction[14:12]!=3'b000 ||
-       (instruction[31:25]!=7'b0000000 && instruction[31:25]!=7'b0100000)) begin
-      fault<=1;state<=STOPPED;
-     end else begin
-      writeback_rd<=rd;writeback_data<=instruction[30]?a-b:a+b;
-      pc<=pc+4;state<=WRITEBACK;
+    7'b0010111: begin // AUIPC
+     writeback_rd<=rd;writeback_data<=pc+imm_u;pc<=pc+4;state<=WRITEBACK;
+    end
+    7'b0010011: if(!imm_valid) begin fault<=1;state<=STOPPED;end
+     else begin writeback_rd<=rd;writeback_data<=imm_result;pc<=pc+4;state<=WRITEBACK;end
+    7'b0110011: if(!reg_valid) begin fault<=1;state<=STOPPED;end
+     else begin writeback_rd<=rd;writeback_data<=reg_result;pc<=pc+4;state<=WRITEBACK;end
+    7'b1101111: begin // JAL
+     branch_target_q<=pc+imm_j;writeback_rd<=rd;writeback_data<=pc+4;state<=JUMP_CHECK;
+    end
+    7'b1100111: begin // JALR clears bit zero, then checks word alignment.
+     if(instruction[14:12]!=3'b000) begin fault<=1;state<=STOPPED;end
+     else begin
+      branch_target_q<=(a+imm_i)&32'hfffffffe;writeback_rd<=rd;writeback_data<=pc+4;state<=JUMP_CHECK;
      end
     end
     7'b0000011: begin // LW
@@ -98,12 +157,12 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
       addr_q<=store_addr;mem_data<=b;mem_write<=1;load_rd<=0;state<=MEM_VALIDATE;
      end
     end
-    7'b1100011: begin // BEQ and BNE
-     if(instruction[14:12]!=3'b000 && instruction[14:12]!=3'b001) begin
+    7'b1100011: begin // Conditional branches
+     if(!branch_valid) begin
       fault<=1;state<=STOPPED;
      end else begin
       branch_target_q<=branch_target;
-      branch_taken_q<=instruction[12] ? a!=b : a==b;
+      branch_taken_q<=branch_condition;
       state<=BRANCH_CHECK;
      end
     end
@@ -118,6 +177,8 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
     else begin pc<=branch_target_q;state<=FETCH_REQ;end
    end else begin pc<=pc+4;state<=FETCH_REQ;end
+   JUMP_CHECK: if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
+    else begin pc<=branch_target_q;state<=WRITEBACK;end
    MEM_VALIDATE: if(addr_q[31:16]!=0 || addr_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
     else state<=MEM_REQ;
    MEM_REQ: if(req_ready) state<=MEM_RSP;
