@@ -130,6 +130,19 @@ module tb_rv32_minimal;
      dut.regs[18]!==8 || dut.regs[19]!==32'hfffffffe || dut.regs[20]!==1)
    $fatal(1,"extended integer operation mismatch");
 
+  // Extreme shifts and arithmetic wrap are checked against fixed values.
+  @(negedge clk);rst=1;
+  mem[0]=imm(1,0,-1,0,'h13);mem[1]=imm(2,0,31,0,'h13);
+  mem[2]=regop(3,1,2,5,0);mem[3]=regop(4,1,2,5,'h20);mem[4]=regop(5,1,2,1,0);
+  mem[5]=imm(6,1,'h41f,5,'h13);mem[6]=imm(7,1,31,5,'h13);mem[7]=imm(8,1,31,1,'h13);
+  mem[8]=32'h800004b7;mem[9]=regop(11,9,9,0,0);mem[10]=regop(12,9,1,0,'h20);
+  mem[11]=regop(13,9,0,2,0);mem[12]=regop(14,9,0,3,0);mem[13]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[3]!==1 || dut.regs[4]!==32'hffffffff || dut.regs[5]!==32'h80000000 ||
+     dut.regs[6]!==32'hffffffff || dut.regs[7]!==1 || dut.regs[8]!==32'h80000000 ||
+     dut.regs[9]!==32'h80000000 || dut.regs[11]!==0 || dut.regs[12]!==32'h80000001 ||
+     dut.regs[13]!==1 || dut.regs[14]!==0) $fatal(1,"extreme ALU result mismatch");
+
   // Deterministic random operands, checked independently in the testbench.
   for(integer t=0;t<100;t=t+1) begin
    @(negedge clk);rst=1;va=$random(seed);vb=$random(seed);mode=t%10;f7=0;

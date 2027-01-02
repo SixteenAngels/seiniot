@@ -13,7 +13,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  output logic halted,fault,
  output logic [31:0] pc_debug
 );
- typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
+ typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
  state_t state;
  logic [31:0] pc,instruction,regs [0:31];
  logic [31:0] addr_q;
@@ -33,50 +33,59 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  wire [31:0] imm_u={instruction[31:12],12'b0};
  wire [31:0] imm_j={{11{instruction[31]}},instruction[31],instruction[19:12],instruction[20],instruction[30:21],1'b0};
  wire [31:0] load_addr=a+imm_i,store_addr=a+imm_s,branch_target=pc+imm_b;
- logic [31:0] imm_result,reg_result;
- logic imm_valid,reg_valid,branch_valid,branch_condition;
+ logic [31:0] alu_a_q,alu_b_q,alu_result;
+ logic [2:0] alu_f3_q;
+ logic alu_sub_q,alu_arith_q,alu_valid,branch_valid,branch_condition;
+ wire alu_is_reg=instruction[5];
+ wire [31:0] alu_operand=alu_is_reg?b:imm_i;
+ wire [31:0] add_operand=alu_b_q^{32{alu_sub_q}};
+ wire [31:0] add_result=alu_a_q+add_operand+{{31{1'b0}},alu_sub_q};
+ wire unsigned_less=(alu_a_q<alu_b_q);
+ wire signed_less=(alu_a_q[31]!=alu_b_q[31])?alu_a_q[31]:unsigned_less;
+ wire shift_left=(alu_f3_q==3'b001);
+ wire [31:0] reverse_a,shift_input,shift_low,reverse_shift;
+ wire signed [32:0] shift_extended;
+ wire [32:0] shifted;
+ for(genvar k=0;k<32;k=k+1) begin: shift_bits
+  assign reverse_a[k]=alu_a_q[31-k];
+  assign reverse_shift[k]=shift_low[31-k];
+ end
+ assign shift_input=shift_left?reverse_a:alu_a_q;
+ assign shift_extended={(!shift_left && alu_arith_q && shift_input[31]),shift_input};
+ assign shifted=shift_extended>>>alu_b_q[4:0];
+ assign shift_low=shifted[31:0];
  assign pc_debug=pc;
  assign halted=(state==STOPPED);
  assign rsp_ready=(state==FETCH_RSP || state==MEM_RSP);
+ // Validate the instruction before latching operands into the shared ALU.
  always_comb begin
-  imm_result=0;imm_valid=1;
-  case(instruction[14:12])
-   3'b000: imm_result=a+imm_i;
-   3'b010: imm_result=($signed(a)<$signed(imm_i))?32'd1:32'd0;
-   3'b011: imm_result=(a<imm_i)?32'd1:32'd0;
-   3'b100: imm_result=a^imm_i;
-   3'b110: imm_result=a|imm_i;
-   3'b111: imm_result=a&imm_i;
-   3'b001: if(instruction[31:25]==7'b0000000) imm_result=a<<instruction[24:20];
-    else imm_valid=0;
-   3'b101: case(instruction[31:25])
-    7'b0000000: imm_result=a>>instruction[24:20];
-    7'b0100000: imm_result=$signed(a)>>>instruction[24:20];
-    default: imm_valid=0;
+  alu_valid=1;
+  if(alu_is_reg) begin
+   case(instruction[14:12])
+    3'b000,3'b101: if(instruction[31:25]!=7'b0000000 && instruction[31:25]!=7'b0100000) alu_valid=0;
+    default: if(instruction[31:25]!=7'b0000000) alu_valid=0;
    endcase
-   default: imm_valid=0;
-  endcase
+  end else begin
+   case(instruction[14:12])
+    3'b001: if(instruction[31:25]!=7'b0000000) alu_valid=0;
+    3'b101: if(instruction[31:25]!=7'b0000000 && instruction[31:25]!=7'b0100000) alu_valid=0;
+    default: ;
+   endcase
+  end
  end
+ // One ALU and one bidirectional shifter serve immediate and register forms.
  always_comb begin
-  reg_result=0;reg_valid=1;
-  case(instruction[14:12])
-   3'b000: case(instruction[31:25])
-    7'b0000000: reg_result=a+b;
-    7'b0100000: reg_result=a-b;
-    default: reg_valid=0;
-   endcase
-   3'b001: if(instruction[31:25]==0) reg_result=a<<b[4:0];else reg_valid=0;
-   3'b010: if(instruction[31:25]==0) reg_result=($signed(a)<$signed(b))?32'd1:32'd0;else reg_valid=0;
-   3'b011: if(instruction[31:25]==0) reg_result=(a<b)?32'd1:32'd0;else reg_valid=0;
-   3'b100: if(instruction[31:25]==0) reg_result=a^b;else reg_valid=0;
-   3'b101: case(instruction[31:25])
-    7'b0000000: reg_result=a>>b[4:0];
-    7'b0100000: reg_result=$signed(a)>>>b[4:0];
-    default: reg_valid=0;
-   endcase
-   3'b110: if(instruction[31:25]==0) reg_result=a|b;else reg_valid=0;
-   3'b111: if(instruction[31:25]==0) reg_result=a&b;else reg_valid=0;
-   default: reg_valid=0;
+  alu_result=0;
+  case(alu_f3_q)
+   3'b000: alu_result=add_result;
+   3'b001: alu_result=reverse_shift;
+   3'b010: alu_result=signed_less?32'd1:32'd0;
+   3'b011: alu_result=unsigned_less?32'd1:32'd0;
+   3'b100: alu_result=alu_a_q^alu_b_q;
+   3'b101: alu_result=shift_low;
+   3'b110: alu_result=alu_a_q|alu_b_q;
+   3'b111: alu_result=alu_a_q&alu_b_q;
+   default: ;
   endcase
  end
  always_comb begin
@@ -111,6 +120,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
   if(rst) begin
    state<=FETCH_REQ;pc<=RESET_PC;instruction<=0;fault<=0;
    addr_q<=0;branch_target_q<=0;branch_taken_q<=0;mem_data<=0;mem_write<=0;load_rd<=0;writeback_rd<=0;writeback_data<=0;
+   alu_a_q<=0;alu_b_q<=0;alu_f3_q<=0;alu_sub_q<=0;alu_arith_q<=0;
   end else case(state)
    FETCH_REQ: begin
     if(pc[31:16]!=0 || pc[1:0]!=0) begin fault<=1;state<=STOPPED;end
@@ -130,10 +140,12 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     7'b0010111: begin // AUIPC
      writeback_rd<=rd;writeback_data<=pc+imm_u;pc<=pc+4;state<=WRITEBACK;
     end
-    7'b0010011: if(!imm_valid) begin fault<=1;state<=STOPPED;end
-     else begin writeback_rd<=rd;writeback_data<=imm_result;pc<=pc+4;state<=WRITEBACK;end
-    7'b0110011: if(!reg_valid) begin fault<=1;state<=STOPPED;end
-     else begin writeback_rd<=rd;writeback_data<=reg_result;pc<=pc+4;state<=WRITEBACK;end
+    7'b0010011,7'b0110011: if(!alu_valid) begin fault<=1;state<=STOPPED;end
+     else begin
+      writeback_rd<=rd;alu_a_q<=a;alu_b_q<=alu_operand;alu_f3_q<=instruction[14:12];
+      alu_sub_q<=alu_is_reg && instruction[30];alu_arith_q<=instruction[30];
+      pc<=pc+4;state<=ALU_EXEC;
+     end
     7'b1101111: begin // JAL
      branch_target_q<=pc+imm_j;writeback_rd<=rd;writeback_data<=pc+4;state<=JUMP_CHECK;
     end
@@ -172,6 +184,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     end
     default: begin fault<=1;state<=STOPPED;end
    endcase
+   ALU_EXEC: begin writeback_data<=alu_result;state<=WRITEBACK;end
    WRITEBACK: state<=FETCH_REQ;
    BRANCH_CHECK: if(branch_taken_q) begin
     if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
