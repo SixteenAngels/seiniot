@@ -14,9 +14,10 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  output logic halted,fault,
  output logic [31:0] pc_debug
 );
- typedef enum logic [3:0] {FETCH_CHECK,FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,LOAD_EXTRACT,STOPPED} state_t;
+ typedef enum logic [4:0] {INIT_MCAUSE,FETCH_CHECK,FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,CSR_WRITE,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,LOAD_EXTRACT,STOPPED} state_t;
  state_t state;
- logic [31:0] pc,instruction,regs [0:31];
+ // The two internal slots share the synchronous register memory with x0..x31.
+ logic [31:0] pc,instruction,regs [0:33];
  logic [31:0] addr_q;
  logic [31:0] branch_target_q;
  logic branch_taken_q;
@@ -28,7 +29,9 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  logic [4:0] load_rd;
  logic mstatus_mie,mstatus_mpie,mie_meie;
  logic [13:0] mtvec_word,mepc_word;
- logic [31:0] mcause,mscratch;
+ logic [5:0] rf_read_b_addr,rf_write_addr;
+ logic [31:0] rf_write_data;
+ logic rf_write_enable;
  wire [4:0] rd=instruction[11:7],rs1=instruction[19:15],rs2=instruction[24:20];
  logic [31:0] read_a,read_b,writeback_data;
  logic [4:0] writeback_rd;
@@ -77,9 +80,9 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
    12'h300: csr_old=32'h00001800|({31'b0,mstatus_mpie}<<7)|({31'b0,mstatus_mie}<<3);
    12'h304: csr_old={20'b0,mie_meie,11'b0};
    12'h305: csr_old={16'b0,mtvec_word,2'b0};
-   12'h340: csr_old=mscratch;
+   12'h340: csr_old=read_b;
    12'h341: csr_old={16'b0,mepc_word,2'b0};
-   12'h342: csr_old=mcause;
+   12'h342: csr_old=read_b;
    12'h344: csr_old={20'b0,irq_external,11'b0};
    default: csr_valid=0;
   endcase
@@ -135,12 +138,28 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
    default: branch_valid=0;
   endcase
  end
- // Synchronous register reads and a registered writeback allow a target tool
- // to infer memory. General registers are unspecified after reset; x0 reads 0.
+ // Reads and writes share an inferred synchronous memory. The reset cycle
+ // initializes mscratch and INIT_MCAUSE initializes mcause on the next cycle.
+ // x0 reads as zero; the other general registers are unspecified after reset.
+ always_comb begin
+  rf_read_b_addr={1'b0,rs2};
+  if(instruction[6:0]==7'b1110011 && instruction[31:20]==12'h340) rf_read_b_addr=6'd32;
+  else if(instruction[6:0]==7'b1110011 && instruction[31:20]==12'h342) rf_read_b_addr=6'd33;
+  rf_write_enable=0;rf_write_addr=0;rf_write_data=0;
+  if(rst) begin rf_write_enable=1;rf_write_addr=6'd32;end
+  else if(state==INIT_MCAUSE) begin rf_write_enable=1;rf_write_addr=6'd33;end
+  else if(state==FETCH_CHECK && pc[31:16]==0 && pc[1:0]==0 && take_irq) begin
+   rf_write_enable=1;rf_write_addr=6'd33;rf_write_data=32'h8000000b;
+  end else if(state==CSR_WRITE) begin
+   rf_write_enable=1;rf_write_addr=(instruction[31:20]==12'h340)?6'd32:6'd33;rf_write_data=csr_new;
+  end else if(state==WRITEBACK && writeback_rd!=0) begin
+   rf_write_enable=1;rf_write_addr={1'b0,writeback_rd};rf_write_data=writeback_data;
+  end
+ end
  always_ff @(posedge clk) begin
-  if(!rst && state==READ_A) read_a<=regs[rs1];
-  if(!rst && state==READ_B) read_b<=regs[rs2];
-  if(!rst && state==WRITEBACK && writeback_rd!=0) regs[writeback_rd]<=writeback_data;
+  if(!rst && state==READ_A) read_a<=regs[{1'b0,rs1}];
+  if(!rst && state==READ_B) read_b<=regs[rf_read_b_addr];
+  if(rf_write_enable) regs[rf_write_addr]<=rf_write_data;
  end
  always_comb begin
   req_valid=0;req_write=0;req_addr=0;req_wdata=0;req_wstrb=0;
@@ -153,18 +172,19 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  end
  always_ff @(posedge clk) begin
   if(rst) begin
-   state<=FETCH_CHECK;pc<=RESET_PC;instruction<=0;fault<=0;
+   state<=INIT_MCAUSE;pc<=RESET_PC;instruction<=0;fault<=0;
    addr_q<=0;branch_target_q<=0;branch_taken_q<=0;mem_data<=0;mem_wdata_q<=0;load_data_q<=0;
    mem_write<=0;mem_funct3<=0;mem_wstrb_q<=0;load_rd<=0;writeback_rd<=0;writeback_data<=0;
    alu_a_q<=0;alu_b_q<=0;alu_f3_q<=0;alu_sub_q<=0;alu_arith_q<=0;
-   mstatus_mie<=0;mstatus_mpie<=0;mie_meie<=0;mtvec_word<=0;mepc_word<=0;mcause<=0;mscratch<=0;
+   mstatus_mie<=0;mstatus_mpie<=0;mie_meie<=0;mtvec_word<=0;mepc_word<=0;
   end else case(state)
+   INIT_MCAUSE: state<=FETCH_CHECK;
    // Check interrupts before offering a fetch. Once offered, the request stays
    // asserted through backpressure even if an interrupt arrives meanwhile.
    FETCH_CHECK: begin
     if(pc[31:16]!=0 || pc[1:0]!=0) begin fault<=1;state<=STOPPED;end
     else if(take_irq) begin
-     mepc_word<=pc[15:2];mcause<=32'h8000000b;
+     mepc_word<=pc[15:2];
      mstatus_mpie<=mstatus_mie;mstatus_mie<=0;
      pc<={16'b0,mtvec_word,2'b0};state<=FETCH_CHECK;
     end
@@ -235,14 +255,16 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
       state<=FETCH_CHECK;
      end else if(!csr_valid) begin fault<=1;state<=STOPPED;end
      else begin
-      writeback_rd<=rd;writeback_data<=csr_old;pc<=pc+4;state<=WRITEBACK;
+      writeback_rd<=rd;writeback_data<=csr_old;pc<=pc+4;
+      if(csr_write && (instruction[31:20]==12'h340 || instruction[31:20]==12'h342)) state<=CSR_WRITE;
+      else state<=WRITEBACK;
       if(csr_write) case(instruction[31:20])
        12'h300: begin mstatus_mie<=csr_new[3];mstatus_mpie<=csr_new[7];end
        12'h304: mie_meie<=csr_new[11];
        12'h305: mtvec_word<=csr_new[15:2]; // Direct mode, 16-bit address map.
-       12'h340: mscratch<=csr_new;
+       12'h340: ; // Written in CSR_WRITE through the shared register memory.
        12'h341: mepc_word<=csr_new[15:2];
-       12'h342: mcause<=csr_new;
+       12'h342: ;
        12'h344: ; // External pending is read-only.
        default: ;
       endcase
@@ -251,6 +273,7 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
     default: begin fault<=1;state<=STOPPED;end
    endcase
    ALU_EXEC: begin writeback_data<=alu_result;state<=WRITEBACK;end
+   CSR_WRITE: state<=WRITEBACK;
    WRITEBACK: state<=FETCH_CHECK;
    BRANCH_CHECK: if(branch_taken_q) begin
     if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end

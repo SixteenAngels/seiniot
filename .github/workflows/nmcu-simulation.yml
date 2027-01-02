@@ -1,7 +1,7 @@
 name: NMCU simulation
 on:
   push:
-    branches: [v2-nmcu-experimental, v13-banked-parallel, v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence, v14-irq-controller, v14-cpu-interrupts]
+    branches: [v2-nmcu-experimental, v13-banked-parallel, v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence, v14-irq-controller, v14-cpu-interrupts, v15-compact-irq]
   pull_request:
     paths: ['nmcu/**', '.github/workflows/nmcu-simulation.yml']
   workflow_dispatch:

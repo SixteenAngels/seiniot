@@ -1,7 +1,7 @@
 name: NMCU v14 SoC
 on:
   push:
-    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence, v14-irq-controller, v14-cpu-interrupts]
+    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access, v14-cpu-fence, v14-irq-controller, v14-cpu-interrupts, v15-compact-irq]
   pull_request:
     paths: ['nmcu/**', '.github/workflows/nmcu-v14.yml']
   workflow_dispatch:
@@ -39,6 +39,7 @@ jobs:
           iverilog -g2012 -s tb_rv32_minimal -o /tmp/v14_cpu nmcu/rtl/soc/rv32_minimal.sv nmcu/simulation/testbenches/tb_rv32_minimal.sv
           vvp /tmp/v14_cpu
           python3 nmcu/simulation/testbenches/data/make_v14_irq_boot.py --check
+          python3 nmcu/simulation/testbenches/data/make_v14_npu_irq_boot.py --check
           iverilog -g2012 -s tb_rv32_irq -o /tmp/v14_cpu_irq nmcu/rtl/soc/rv32_minimal.sv nmcu/simulation/testbenches/tb_rv32_irq.sv
           vvp /tmp/v14_cpu_irq
       - name: Simulate CPU boot and NPU convolution
@@ -59,6 +60,8 @@ jobs:
           for lanes in 2 4; do
             iverilog -g2012 -s tb_nmcu_irq -Ptb_nmcu_irq.LANES=$lanes -o /tmp/v14_mcu_irq $rtl nmcu/simulation/testbenches/tb_nmcu_irq.sv
             vvp /tmp/v14_mcu_irq
+            iverilog -g2012 -s tb_nmcu_npu_irq -Ptb_nmcu_npu_irq.LANES=$lanes -o /tmp/v14_mcu_npu_irq $rtl nmcu/simulation/testbenches/tb_nmcu_npu_irq.sv
+            vvp /tmp/v14_mcu_npu_irq
           done
       - name: Generic synthesis of experimental CPU system
         run: |
