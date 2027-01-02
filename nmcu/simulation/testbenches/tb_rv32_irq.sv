@@ -93,6 +93,16 @@ module tb_rv32_irq;
   wait(req_valid && req_addr==16'h20 && !req_ready);@(negedge clk);irq_armed=1;
   repeat(3) @(negedge clk);hold_target=0;
   wait_stop();check_result(32'h24);
+  // CSR memory writes return the old mcause value and preserve all 32 bits.
+  @(negedge clk);rst=1;irq_armed=0;
+  mem[0]=csr(3,'h342,7,5);mem[1]=csr(4,'h342,0,2);
+  mem[2]=csr(5,'h342,1,7);mem[3]=csr(6,'h342,8,6);
+  mem[4]=csr(7,'h342,0,2);mem[5]=imm(1,0,-1);
+  mem[6]=csr(0,'h342,1,1);mem[7]=csr(8,'h342,0,2);mem[8]=32'h00100073;
+  repeat(3) @(negedge clk);rst=0;wait_stop();
+  if(fault || dut.regs[3]!==0 || dut.regs[4]!==7 || dut.regs[5]!==7 ||
+     dut.regs[6]!==6 || dut.regs[7]!==14 || dut.regs[8]!==32'hffffffff)
+   $fatal(1,"mcause CSR storage/reset mismatch");
   // Unknown machine CSRs must halt with a fault.
   @(negedge clk);rst=1;irq_armed=0;mem[0]=csr(1,'h999,0,2);
   repeat(3) @(negedge clk);rst=0;wait_stop();
