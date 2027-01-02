@@ -9,10 +9,10 @@ def i_type(rd, rs1, imm, funct3, opcode=0x13):
     return ((imm & 0xfff) << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | opcode
 
 
-def store(rs2, rs1, imm):
+def store(rs2, rs1, imm, funct3=2):
     assert -2048 <= imm <= 2047
     n = imm & 0xfff
-    return ((n >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (2 << 12) | ((n & 31) << 7) | 0x23
+    return ((n >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (funct3 << 12) | ((n & 31) << 7) | 0x23
 
 
 def branch(rs1, rs2, offset):
@@ -58,6 +58,11 @@ def image():
     for offset in (0, 4, 8):
         emit(i_type(4, 1, 0x80 + offset, 2, 0x03))
         emit(store(4, 5, offset))
+    # Exercise byte and halfword writes, then read the assembled RAM word.
+    emit(i_type(2, 0, -1, 0));emit(store(2, 5, 12, 0))
+    emit(i_type(2, 0, 0x7e, 0));emit(store(2, 5, 13, 0))
+    emit(i_type(2, 0, 0x123, 0));emit(store(2, 5, 14, 1))
+    emit(i_type(4, 5, 12, 2, 0x03));emit(store(4, 5, 16))
     emit(0x00100073)  # ebreak (the test core halts here)
     assert len(words) <= 64
     words.extend([0] * (64 - len(words)))

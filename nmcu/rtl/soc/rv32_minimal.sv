@@ -13,14 +13,17 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  output logic halted,fault,
  output logic [31:0] pc_debug
 );
- typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,STOPPED} state_t;
+ typedef enum logic [3:0] {FETCH_REQ,FETCH_RSP,READ_A,READ_B,EXECUTE,ALU_EXEC,WRITEBACK,BRANCH_CHECK,JUMP_CHECK,MEM_VALIDATE,MEM_REQ,MEM_RSP,LOAD_EXTRACT,STOPPED} state_t;
  state_t state;
  logic [31:0] pc,instruction,regs [0:31];
  logic [31:0] addr_q;
  logic [31:0] branch_target_q;
  logic branch_taken_q;
  logic [31:0] mem_data;
+ logic [31:0] mem_wdata_q,load_data_q;
  logic mem_write;
+ logic [2:0] mem_funct3;
+ logic [3:0] mem_wstrb_q;
  logic [4:0] load_rd;
  wire [4:0] rd=instruction[11:7],rs1=instruction[19:15],rs2=instruction[24:20];
  logic [31:0] read_a,read_b,writeback_data;
@@ -33,6 +36,9 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
  wire [31:0] imm_u={instruction[31:12],12'b0};
  wire [31:0] imm_j={{11{instruction[31]}},instruction[31],instruction[19:12],instruction[20],instruction[30:21],1'b0};
  wire [31:0] load_addr=a+imm_i,store_addr=a+imm_s,branch_target=pc+imm_b;
+ wire invalid_alignment=((mem_funct3[1:0]==2'b01) && addr_q[0]) ||
+                        ((mem_funct3[1:0]==2'b10) && (addr_q[1:0]!=0));
+ wire [31:0] load_shifted=load_data_q>>{addr_q[1:0],3'b000};
  logic [31:0] alu_a_q,alu_b_q,alu_result;
  logic [2:0] alu_f3_q;
  logic alu_sub_q,alu_arith_q,alu_valid,branch_valid,branch_condition;
@@ -112,14 +118,15 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
   if(state==FETCH_REQ && pc[31:16]==0 && pc[1:0]==0) begin
    req_valid=1;req_addr=pc[15:0];
   end else if(state==MEM_REQ) begin
-   req_valid=1;req_write=mem_write;req_addr=addr_q[15:0];req_wdata=mem_data;
-   req_wstrb=mem_write?4'hf:4'h0;
+   req_valid=1;req_write=mem_write;req_addr={addr_q[15:2],2'b00};req_wdata=mem_wdata_q;
+   req_wstrb=mem_write?mem_wstrb_q:4'h0;
   end
  end
  always_ff @(posedge clk) begin
   if(rst) begin
    state<=FETCH_REQ;pc<=RESET_PC;instruction<=0;fault<=0;
-   addr_q<=0;branch_target_q<=0;branch_taken_q<=0;mem_data<=0;mem_write<=0;load_rd<=0;writeback_rd<=0;writeback_data<=0;
+   addr_q<=0;branch_target_q<=0;branch_taken_q<=0;mem_data<=0;mem_wdata_q<=0;load_data_q<=0;
+   mem_write<=0;mem_funct3<=0;mem_wstrb_q<=0;load_rd<=0;writeback_rd<=0;writeback_data<=0;
    alu_a_q<=0;alu_b_q<=0;alu_f3_q<=0;alu_sub_q<=0;alu_arith_q<=0;
   end else case(state)
    FETCH_REQ: begin
@@ -155,18 +162,19 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
       branch_target_q<=(a+imm_i)&32'hfffffffe;writeback_rd<=rd;writeback_data<=pc+4;state<=JUMP_CHECK;
      end
     end
-    7'b0000011: begin // LW
-     if(instruction[14:12]!=3'b010) begin
+    7'b0000011: begin // LB, LH, LW, LBU, LHU
+     if(instruction[14:12]!=3'b000 && instruction[14:12]!=3'b001 &&
+        instruction[14:12]!=3'b010 && instruction[14:12]!=3'b100 && instruction[14:12]!=3'b101) begin
       fault<=1;state<=STOPPED;
      end else begin
-      addr_q<=load_addr;mem_data<=0;mem_write<=0;load_rd<=rd;state<=MEM_VALIDATE;
+      addr_q<=load_addr;mem_data<=0;mem_write<=0;mem_funct3<=instruction[14:12];load_rd<=rd;state<=MEM_VALIDATE;
      end
     end
-    7'b0100011: begin // SW
-     if(instruction[14:12]!=3'b010) begin
+    7'b0100011: begin // SB, SH, SW
+     if(instruction[14:12]!=3'b000 && instruction[14:12]!=3'b001 && instruction[14:12]!=3'b010) begin
       fault<=1;state<=STOPPED;
      end else begin
-      addr_q<=store_addr;mem_data<=b;mem_write<=1;load_rd<=0;state<=MEM_VALIDATE;
+      addr_q<=store_addr;mem_data<=b;mem_write<=1;mem_funct3<=instruction[14:12];load_rd<=0;state<=MEM_VALIDATE;
      end
     end
     7'b1100011: begin // Conditional branches
@@ -192,16 +200,35 @@ module rv32_minimal #(parameter [31:0] RESET_PC=32'h0000e000)(
    end else begin pc<=pc+4;state<=FETCH_REQ;end
    JUMP_CHECK: if(branch_target_q[31:16]!=0 || branch_target_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
     else begin pc<=branch_target_q;state<=WRITEBACK;end
-   MEM_VALIDATE: if(addr_q[31:16]!=0 || addr_q[1:0]!=0) begin fault<=1;state<=STOPPED;end
-    else state<=MEM_REQ;
+   MEM_VALIDATE: if(addr_q[31:16]!=0 || invalid_alignment) begin fault<=1;state<=STOPPED;end
+    else begin
+     mem_wdata_q<=mem_data<<{addr_q[1:0],3'b000};
+     case(mem_funct3[1:0])
+      2'b00: mem_wstrb_q<=4'b0001<<addr_q[1:0];
+      2'b01: mem_wstrb_q<=4'b0011<<addr_q[1:0];
+      default: mem_wstrb_q<=4'b1111;
+     endcase
+     state<=MEM_REQ;
+    end
    MEM_REQ: if(req_ready) state<=MEM_RSP;
    MEM_RSP: if(rsp_valid) begin
     if(rsp_error) begin fault<=1;state<=STOPPED;end
     else begin
-     pc<=pc+4;
-     if(!mem_write) begin writeback_rd<=load_rd;writeback_data<=rsp_rdata;state<=WRITEBACK;end
-     else state<=FETCH_REQ;
+     if(!mem_write) begin load_data_q<=rsp_rdata;state<=LOAD_EXTRACT;end
+     else begin pc<=pc+4;state<=FETCH_REQ;end
     end
+   end
+   LOAD_EXTRACT: begin
+    writeback_rd<=load_rd;
+    case(mem_funct3)
+     3'b000: writeback_data<={{24{load_shifted[7]}},load_shifted[7:0]};
+     3'b001: writeback_data<={{16{load_shifted[15]}},load_shifted[15:0]};
+     3'b010: writeback_data<=load_shifted;
+     3'b100: writeback_data<={24'b0,load_shifted[7:0]};
+     3'b101: writeback_data<={16'b0,load_shifted[15:0]};
+     default: writeback_data<=0;
+    endcase
+    pc<=pc+4;state<=WRITEBACK;
    end
    STOPPED: state<=STOPPED;
    default: begin fault<=1;state<=STOPPED;end

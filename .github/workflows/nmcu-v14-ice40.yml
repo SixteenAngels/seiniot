@@ -1,7 +1,7 @@
 name: Experimental v14 iCE40 fit study
 on:
   push:
-    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow]
+    branches: [v14-nmcu-soc, v14-compact-registers, v14-cpu-control-flow, v14-cpu-byte-access]
     paths: ['nmcu/rtl/**', 'nmcu/synthesis/v14_mcu_fit_top.sv', 'nmcu/simulation/testbenches/data/v14_cpu_boot.hex', '.github/workflows/nmcu-v14-ice40.yml']
   workflow_dispatch:
 permissions:

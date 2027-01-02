@@ -10,7 +10,7 @@ module tb_rv32_minimal;
  logic [15:0] saved_addr;
  logic [31:0] saved_data;
  logic [3:0] saved_strb;
- integer tick=0,write_count=0,seed=1729,mode,f3,f7,imm_field;
+ integer tick=0,write_count=0,data_access_count=0,seed=1729,mode,f3,f7,imm_field;
  logic [31:0] va,vb,expected,imm_ext;
  always #5 clk=~clk;
  assign req_ready=!rst && !pending && (tick%3==0);
@@ -25,6 +25,10 @@ module tb_rv32_minimal;
  function automatic [31:0] sw(input integer rs2,input integer rs1,input integer offset);
   integer n;
   begin n=offset&4095;sw=((n>>5)<<25)|(rs2<<20)|(rs1<<15)|(2<<12)|((n&31)<<7)|'h23;end
+ endfunction
+ function automatic [31:0] store_size(input integer rs2,input integer rs1,input integer offset,input integer f3);
+  integer n;
+  begin n=offset&4095;store_size=((n>>5)<<25)|(rs2<<20)|(rs1<<15)|(f3<<12)|((n&31)<<7)|'h23;end
  endfunction
  function automatic [31:0] branch(input integer rs1,input integer rs2,input integer offset,input integer f3);
   integer n;
@@ -54,7 +58,7 @@ module tb_rv32_minimal;
  endfunction
 
  always @(posedge clk) begin
-  if(rst) begin pending<=0;delay_count<=0;response_error<=0;tick<=0;write_count<=0;stalled<=0;end
+  if(rst) begin pending<=0;delay_count<=0;response_error<=0;tick<=0;write_count<=0;data_access_count<=0;stalled<=0;end
   else begin
    tick<=tick+1;
    if(stalled && (!req_valid || req_write!==saved_write || req_addr!==saved_addr ||
@@ -67,11 +71,14 @@ module tb_rv32_minimal;
    if(req_valid && req_addr[1:0]!=0) $fatal(1,"CPU issued an unaligned access");
    if(req_valid && req_ready) begin
     pending<=1;delay_count<=2;
+    if(req_addr>=16'h0100) data_access_count<=data_access_count+1;
     response_error<=(req_addr>=512 || (bus_error_at_100 && req_addr==16'h0100));
     if(req_addr<512) response_data<=mem[req_addr[8:2]];else response_data<=0;
     if(req_write && req_addr<512 && !(bus_error_at_100 && req_addr==16'h0100)) begin
-     if(req_wstrb!==4'hf) $fatal(1,"unexpected store strobe");
-     mem[req_addr[8:2]]<=req_wdata;write_count<=write_count+1;
+     if(req_wstrb==0) $fatal(1,"empty store strobe");
+     for(integer k=0;k<4;k=k+1)
+      if(req_wstrb[k]) mem[req_addr[8:2]][8*k+:8]<=req_wdata[8*k+:8];
+     write_count<=write_count+1;
     end
    end else if(pending && delay_count!=0) delay_count<=delay_count-1'b1;
    if(rsp_valid && rsp_ready) pending<=0;
@@ -184,6 +191,22 @@ module tb_rv32_minimal;
    if(fault || dut.regs[3]!==expected) $fatal(1,"random immediate ALU case %0d",t);
   end
 
+  // Little-endian loads, sign extension and selective byte/halfword stores.
+  @(negedge clk);rst=1;mem[64]=32'h80ff7f01;
+  mem[0]=imm(1,0,'h100,0,'h03);mem[1]=imm(2,0,'h101,0,'h03);
+  mem[2]=imm(3,0,'h102,0,'h03);mem[3]=imm(4,0,'h103,0,'h03);
+  mem[4]=imm(5,0,'h103,4,'h03);mem[5]=imm(6,0,'h100,1,'h03);
+  mem[6]=imm(7,0,'h102,1,'h03);mem[7]=imm(8,0,'h102,5,'h03);
+  mem[8]=imm(9,0,'h5a,0,'h13);mem[9]=store_size(9,0,'h101,0);
+  mem[10]=imm(10,0,-1,0,'h13);mem[11]=store_size(10,0,'h102,1);
+  mem[12]=imm(11,0,'h100,2,'h03);mem[13]=32'h00100073;
+  restart();wait_stop();
+  if(fault || dut.regs[1]!==1 || dut.regs[2]!==32'h7f || dut.regs[3]!==32'hffffffff ||
+     dut.regs[4]!==32'hffffff80 || dut.regs[5]!==32'h80 || dut.regs[6]!==32'h7f01 ||
+     dut.regs[7]!==32'hffff80ff || dut.regs[8]!==32'h80ff ||
+     dut.regs[11]!==32'hffff5a01 || mem[64]!==32'hffff5a01 || write_count!=2)
+   $fatal(1,"byte/halfword load-store mismatch");
+
   // Six taken branch conditions plus signed and unsigned not-taken cases.
   @(negedge clk);rst=1;
   mem[0]=imm(1,0,-1,0,'h13);mem[1]=imm(2,0,1,0,'h13);mem[2]=imm(3,0,0,0,'h13);
@@ -255,17 +278,41 @@ module tb_rv32_minimal;
   @(negedge clk);rst=1;mem[0]=32'hffffffff;
   restart();wait_stop();
   if(!fault || pc_debug!==0) $fatal(1,"unsupported instruction did not fault");
-  @(negedge clk);rst=1;mem[0]=imm(1,0,1,0,'h13);mem[1]=imm(2,1,0,2,'h03);
+  @(negedge clk);rst=1;mem[0]=imm(1,0,'h101,0,'h13);mem[1]=imm(2,1,0,2,'h03);
   restart();wait_stop();
-  if(!fault || pc_debug!==4) $fatal(1,"misaligned load did not fault");
+  if(!fault || pc_debug!==4 || data_access_count!=0) $fatal(1,"misaligned load did not fault");
   @(negedge clk);rst=1;bus_error_at_100=1;
   mem[0]=imm(1,0,'h100,0,'h13);mem[1]=imm(2,1,0,2,'h03);
   restart();wait_stop();
   if(!fault || pc_debug!==4) $fatal(1,"bus response error did not fault");
   @(negedge clk);rst=1;bus_error_at_100=0;
-  mem[0]=imm(1,0,1,0,'h13);mem[1]=sw(0,1,0);
+  mem[0]=imm(1,0,'h101,0,'h13);mem[1]=sw(0,1,0);
   restart();wait_stop();
-  if(!fault || pc_debug!==4 || write_count!=0) $fatal(1,"misaligned store did not fault");
+  if(!fault || pc_debug!==4 || write_count!=0 || data_access_count!=0) $fatal(1,"misaligned store did not fault");
+  @(negedge clk);rst=1;
+  mem[0]=imm(1,0,'h101,0,'h13);mem[1]=imm(2,1,0,1,'h03);
+  restart();wait_stop();
+  if(!fault || pc_debug!==4 || data_access_count!=0) $fatal(1,"misaligned halfword load did not fault");
+  @(negedge clk);rst=1;
+  mem[0]=imm(1,0,'h101,0,'h13);mem[1]=store_size(0,1,0,1);
+  restart();wait_stop();
+  if(!fault || pc_debug!==4 || write_count!=0 || data_access_count!=0) $fatal(1,"misaligned halfword store did not fault");
+  @(negedge clk);rst=1;
+  mem[0]=(16<<12)|(1<<7)|'h37;mem[1]=imm(2,1,0,0,'h03);
+  restart();wait_stop();
+  if(!fault || pc_debug!==4 || data_access_count!=0) $fatal(1,"out-of-range byte load did not fault");
+  @(negedge clk);rst=1;bus_error_at_100=1;
+  mem[0]=imm(1,0,'h100,0,'h13);mem[1]=store_size(0,1,1,0);
+  restart();wait_stop();
+  if(!fault || pc_debug!==4 || data_access_count!=1 || write_count!=0)
+   $fatal(1,"subword store bus error did not fault");
+  @(negedge clk);rst=1;bus_error_at_100=0;mem[0]=imm(2,0,'h100,3,'h03);
+  restart();wait_stop();
+  if(!fault || pc_debug!==0 || data_access_count!=0) $fatal(1,"reserved load encoding accepted");
+  @(negedge clk);rst=1;mem[0]=store_size(0,0,'h100,3);
+  restart();wait_stop();
+  if(!fault || pc_debug!==0 || data_access_count!=0 || write_count!=0)
+   $fatal(1,"reserved store encoding accepted");
   @(negedge clk);rst=1;mem[0]=branch(0,0,2,0);
   restart();wait_stop();
   if(!fault || pc_debug!==0) $fatal(1,"misaligned branch did not fault");
